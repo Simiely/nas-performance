@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `__HASH__`）—— v1.5.0：所有卡片统一单格不跨列；CPU/内存趋势与 Docker 容器列表改为点击磁贴打开的弹层（趋势点击任意位置关闭，Docker 仅遮罩/关闭按钮/Esc 关闭）；移动端 Docker 磁贴标签简化
+> 📌 **文档基线**：2026-12-26（提交 `9fdb49c`）—— v1.5.0：所有卡片统一单格不跨列；CPU/内存趋势与 Docker 容器列表改为点击磁贴打开的弹层（趋势点击任意位置关闭，Docker 仅遮罩/关闭按钮/Esc 关闭）；移动端 Docker 磁贴标签简化
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
