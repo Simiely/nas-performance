@@ -132,6 +132,15 @@ nas-performance/
 - 解决：删除移动端底部 sheet 覆盖，改为 `.sheet-backdrop { align-items:center; padding:16px }`，`.sheet` / `.docker-sheet` / `.more-sheet` 最大高度 82dvh、统一 22px 圆角，动画改为缩放淡入 `sheet-pop`。主页面用 `.more-row > #moreTile`（`button.tile.tile-action`，`aspect-ratio:1`）替代 `<details id="morePanel">`，保留 `#moreSummary` 两行摘要（`硬盘 N 块健康` / `工具 x/y`）；点击打开 `#moreSheet`，内容沿用 `.more-grid` 两个子卡（桌面两列、≤720px 单列），`.more-sheet-body` 独立滚动；`openMoreSheet()` / `closeMoreSheet()` 管理焦点与 `aria-expanded`，并加入 `syncSheetBodyLock()` 开放弹层列表。
 - 预防：新增弹层沿用同一居中 dialog 结构与 `sheetFocusables` / `trapSheetTab` / `syncSheetBodyLock`，不要为移动端单独写贴底 sheet；方形卡片宽度需用 `.more-row .more-tile` 提升优先级覆盖 `button.tile { width:100% }`，并在 320/360/390/1440 回归宽高相等与无溢出。
 
+### 问题：温度卡在移动端仍占整行两个位置
+
+**TL;DR**：移动端 `.status-grid` 改为两列，网络/外挂硬盘占整行，温度卡与「更多信息」方形卡片并排各占一格；温度卡隐藏传感器胶囊，保持与更多信息卡等高的紧凑单格。
+
+- 问题：v1.6.0 后温度面板在手机端仍是整行宽卡（358px），视觉上相当于占了两个磁贴位置，而温度信息本身很少。
+- 根因：`≤900px` 时 `.status-grid` 设为单列，温度 `article.panel` 随网格占满整行；更多信息方形卡片在网格外单独一行。
+- 解决：把 `.more-row` 移入 `.status-grid`；`≤900px` 时 `.status-grid` 改 `repeat(2, minmax(0,1fr))`，`.net-panel` / `.disk-panel` 设 `grid-column: 1 / -1`，温度与更多信息自动落在第三行两列；`≤720px` 隐藏 `.temp-panel .sensor-list`、温度值 40px、副文案「最高 · N 个传感器」，卡高随行高与更多信息方形卡片对齐；桌面端仍三列状态卡 + 下一行左侧更多信息卡。
+- 预防：状态区新增卡片必须检查 320/360/390 是否按设计落在半格，不再用整行面板承载少量信息；移动端隐藏传感器胶囊时保留 `title` 与桌面展示，避免信息完全丢失。
+
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 
 **TL;DR**：工具链接必须使用站点根路径 `/tool/<id>/`，不能用相对当前工具路径的 `../<id>` 或写死域名/端口。

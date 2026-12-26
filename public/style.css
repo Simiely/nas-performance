@@ -1601,7 +1601,10 @@ body.sheet-open { overflow: hidden; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
-  .status-grid { grid-template-columns: 1fr; gap: 12px; }
+  .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .status-grid .net-panel,
+  .status-grid .disk-panel { grid-column: 1 / -1; }
+  .more-row { justify-content: center; }
   .chart-wrap { min-height: 200px; height: 200px; }
 }
 
@@ -1666,13 +1669,13 @@ body.sheet-open { overflow: hidden; }
   .net-label { font-size: 12px; }
   .net-item b { font-size: 21.5px; }
   .net-item em { margin-top: 4px; font-size: 11.5px; }
-  .temp-panel { padding: 15px 15px 14px; }
-  .temp-body { gap: 12px; }
-  .temp-value b { font-size: 38px; }
-  .temp-value small { font-size: 14px; }
-  .temp-label { max-width: 112px; font-size: 11px; }
-  .temp-panel .sensor-list { gap: 5px; font-size: 11px; }
-  .temp-panel .sensor { padding: 3px 7px; }
+  .temp-panel { padding: 14px 13px 13px; min-height: 128px; }
+  .temp-panel .panel-head { margin-bottom: 8px; }
+  .temp-body { flex: 1; align-items: flex-start; gap: 0; }
+  .temp-value b { font-size: 40px; }
+  .temp-value small { font-size: 15px; }
+  .temp-label { max-width: 100%; font-size: 11.5px; }
+  .temp-panel .sensor-list { display: none; }
 
   /* 值得注意：移动端收进顶部栏图标按钮，避免整行卡片占用首屏 */
   .notice-launcher { display: none; }
@@ -1782,11 +1785,10 @@ body.sheet-open { overflow: hidden; }
   .net-item b { font-size: 20px; }
   .net-label { font-size: 11.5px; }
   .net-item em { font-size: 11px; }
-  .temp-panel { padding: 14px 13px 13px; }
-  .temp-body { gap: 10px; }
-  .temp-value b { font-size: 36px; }
-  .temp-label { max-width: 104px; }
-  .temp-panel .sensor-list { gap: 4px; }
+  .temp-panel { padding: 13px 11px 12px; min-height: 124px; }
+  .temp-panel .panel-head { margin-bottom: 6px; }
+  .temp-value b { font-size: 38px; }
+  .temp-label { font-size: 11px; }
 
   .panel { padding: 13px 13px; }
   .tool-name { font-size: 14.5px; }
