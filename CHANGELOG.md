@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## v1.1.0 — 2026-12-26
+
+### 新增与变更
+
+- **页面顶部「值得注意」按钮与弹层**：移除页面底部常驻「注意事项」；提醒改为顶部全宽按钮 + 数量徽标，点击打开详情弹层（移动端底部 sheet / 桌面居中 dialog，支持 Esc、遮罩关闭、焦点循环与焦点回退、背景滚动锁定）。单条忽略后按钮与弹层数字即时减少；弹层底部显示已忽略数量并支持恢复已忽略。
+- **Docker 容器排序与隐藏**：容器列表支持「异常优先 / CPU 占用 / 内存占用 / 名称」排序（`localStorage` 记忆）；每个容器行尾提供 44×44 眼睛按钮隐藏容器，工具栏「已隐藏 N」可展开并逐个显示或全部显示。隐藏列表持久化到 `/app/data/hidden-containers.json`，只影响列表展示，不影响 Docker 健康统计与提醒。
+- **CPU / 内存趋势图前移**：`.main-grid` 中趋势图排在 Docker 容器列表之前，≤900px 单列时也先显示趋势图。
+- **硬盘加载状态卡**：新增全宽紧凑卡片展示 `/app/tools`、`/app/data` 挂载点是否加载成功（`storage[].ok`）与容量使用；`ok=false` 时显示「部分异常/加载失败」并生成稳定提醒 `storage:unavailable:<key>`。SMART 仍明确显示「需宿主权限」。
+- **运行时间显示优化**：只显示天 + 小时，天数以大号数字（移动自适应 `clamp(30px, 10.2vw, 42px)`）呈现，移除分钟和秒。
+- **更多指标**：存储子卡改为挂载明细列表（各挂载点加载状态与使用率）。
+
+### 接口与持久化
+
+- 新增 `POST /api/docker/hide`（body `{"name":"..."}`）与 `POST /api/docker/unhide`（body `{"name":"..."}` 或 `{"all":true}`）；容器名校验、去重、最多 200 个，原子写入 `DATA_DIR/hidden-containers.json`。
+- `/api/metrics` 新增 `hiddenContainers` 数组；`/api/metrics` 写缓存清理由隐藏/恢复接口触发。
+- 挂载失败提醒使用稳定 ID `storage:unavailable:<key>`，与容量阈值提醒 `storage:high:<key>` 区分。
+
+### 测试与验收
+
+- `test/api.test.mjs`：新增存储挂载 `ok=true` 断言、挂载失败 `storage:unavailable:tools` 提醒断言，以及容器隐藏校验/去重/持久化/单个恢复/全部恢复测试。
+- Chromium Headless 自动化验收：390/360/320/1440 宽度无横向溢出、无 <11px 文本；提醒弹层打开/忽略数字 3→2/恢复 3、Esc 关闭；Docker 排序四种模式首项符合预期；隐藏 redis 后总数仍为 6、已隐藏 1、单个恢复与全部恢复正常；0 条提醒与全部容器隐藏空态无 JS 报错。
+
 ## v1.0.0 — 2026-12-26
 
 ### 新增

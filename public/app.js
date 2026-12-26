@@ -6,14 +6,30 @@
   const API = `${BASE}/api/metrics`;
   const NOTICE_IGNORE_API = `${BASE}/api/notices/ignore`;
   const NOTICE_RESTORE_API = `${BASE}/api/notices/restore`;
+  const DOCKER_HIDE_API = `${BASE}/api/docker/hide`;
+  const DOCKER_UNHIDE_API = `${BASE}/api/docker/unhide`;
+  const DOCKER_SORT_KEY = "nas-performance.docker-sort";
+  const DOCKER_SORTS = ["default", "cpu", "mem", "name"];
+  const DEFAULT_DOCKER_SORT = "default";
   const POLL_MS = 2000;
   const MAX_POINTS = 60;
   const $ = (id) => document.getElementById(id);
+
+  function readDockerSort() {
+    try {
+      const v = localStorage.getItem(DOCKER_SORT_KEY);
+      return DOCKER_SORTS.includes(v) ? v : DEFAULT_DOCKER_SORT;
+    } catch { return DEFAULT_DOCKER_SORT; }
+  }
+  function saveDockerSort(v) {
+    try { localStorage.setItem(DOCKER_SORT_KEY, v); } catch {}
+  }
 
   const ICON_PAUSE = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>`;
   const ICON_PLAY = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8.2 5.3v13.4a1 1 0 0 0 1.53.85l10.4-6.7a1 1 0 0 0 0-1.7L9.73 4.45A1 1 0 0 0 8.2 5.3Z"/></svg>`;
   const ICON_EXPAND = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3"/></svg>`;
   const ICON_COLLAPSE = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h3a2 2 0 0 0 2-2V4M20 9h-3a2 2 0 0 1-2-2V4M4 15h3a2 2 0 0 1 2 2v3M20 15h-3a2 2 0 0 0-2 2v3"/></svg>`;
+  const ICON_EYE_OFF = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.2A10.4 10.4 0 0 1 12 5c5 0 8.4 4.2 9.5 6.2.2.4.2.9 0 1.3-.3.5-.9 1.5-1.9 2.6"/><path d="M6.2 6.9C4.3 8.2 3 9.9 2.5 10.8a1.4 1.4 0 0 0 0 1.3C3.6 14.1 7 18 12 18c1.5 0 2.8-.3 4-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
 
   const state = {
     paused: false,
@@ -25,6 +41,8 @@
     history: [],
     hoverIndex: null,
     noticeSignature: null,
+    dockerSort: readDockerSort(),
+    noticeFocus: null,
   };
 
   /* ------------------------- utils ------------------------- */
@@ -48,16 +66,11 @@
   }
   function fmtUptimeParts(sec) {
     const s = num(sec);
-    if (s === null) return { main: "--", rest: "" };
-    const total = Math.floor(s);
-    const d = Math.floor(total / 86400);
-    const h = Math.floor((total % 86400) / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const secs = total % 60;
-    if (d > 0) return { main: `${d}天 ${h}小时`, rest: `${m}分` };
-    if (h > 0) return { main: `${h}小时`, rest: `${m}分` };
-    if (m > 0) return { main: `${m}分`, rest: `${secs}秒` };
-    return { main: `${secs}秒`, rest: "" };
+    if (s === null) return { days: "--", unit: "", hours: "" };
+    const total = Math.max(0, Math.floor(s));
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    return { days: String(days), unit: "天", hours: `${hours}小时` };
   }
   function fmtTime(ts) {
     const d = new Date(ts || Date.now());
@@ -209,36 +222,46 @@
     const listEl = $("noticeList");
     const badge = $("noticeBadge");
     const restoreBtn = $("noticeRestoreBtn");
-    if (!listEl || !badge || !restoreBtn) return;
+    const launchBtn = $("noticeBtn");
+    if (!listEl || !badge || !restoreBtn || !launchBtn) return;
     const items = Array.isArray(rawNotices) ? rawNotices : [];
     const ignored = Math.max(0, num(rawIgnoredCount) ?? 0);
     const sig = JSON.stringify({
       ignored,
       items: items.map((n) => ({ id: n.id, severity: n.severity, title: n.title, detail: n.detail })),
     });
-    restoreBtn.hidden = ignored <= 0;
-    restoreBtn.disabled = false;
-    restoreBtn.textContent = ignored > 0 ? `恢复已忽略 ${ignored}` : "恢复已忽略";
     if (state.noticeSignature === sig) return;
     state.noticeSignature = sig;
 
     const rank = { critical: 0, warning: 1, info: 2 };
     const sorted = items.slice().sort((a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9));
+    const topSeverity = sorted.length ? (sorted[0].severity || "info") : "";
+
+    launchBtn.classList.toggle("is-clear", sorted.length === 0);
+    launchBtn.classList.toggle("is-info", topSeverity === "info");
+    launchBtn.classList.toggle("is-warning", topSeverity === "warning");
+    launchBtn.classList.toggle("is-critical", topSeverity === "critical");
+    launchBtn.setAttribute("aria-label", sorted.length
+      ? `值得注意：${sorted.length} 条提醒，查看详情`
+      : "值得注意：当前全部正常，查看详情");
+    $("noticeBtnSub").textContent = sorted.length ? `${sorted.length} 条提醒 · 点击查看详情` : "当前全部正常";
+    $("noticeSheetSub").textContent = sorted.length ? `${sorted.length} 条待查看` : "当前全部正常";
+    $("noticeIgnoredNote").textContent = ignored > 0 ? `已忽略 ${ignored} 条` : "暂无忽略记录";
+
+    restoreBtn.hidden = ignored <= 0;
+    restoreBtn.disabled = false;
+    restoreBtn.textContent = ignored > 0 ? `恢复已忽略 ${ignored}` : "恢复已忽略";
+    badge.hidden = sorted.length === 0;
+    badge.textContent = String(sorted.length);
+    badge.className = "notice-badge" + (topSeverity === "critical" ? " critical" : topSeverity === "warning" ? " warning" : "");
+
     if (!sorted.length) {
-      badge.hidden = true;
-      badge.className = "notice-badge";
-      badge.textContent = "0";
       const empty = document.createElement("div");
       empty.className = "notice-empty";
       empty.textContent = "当前没有值得注意的异常或提醒";
       listEl.replaceChildren(empty);
       return;
     }
-
-    badge.hidden = false;
-    badge.textContent = String(sorted.length);
-    const topSeverity = sorted[0].severity || "info";
-    badge.className = "notice-badge" + (topSeverity === "critical" ? " critical" : topSeverity === "warning" ? " warning" : "");
 
     const frag = document.createDocumentFragment();
     for (const n of sorted) {
@@ -267,6 +290,36 @@
       frag.append(row);
     }
     listEl.replaceChildren(frag);
+  }
+
+  /* ------------------------- notice sheet ------------------------- */
+  function noticeFocusables() {
+    const sheet = $("noticeSheet");
+    if (!sheet) return [];
+    return Array.from(sheet.querySelectorAll('button:not([disabled]):not([hidden]), a[href], [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.getClientRects().length > 0);
+  }
+  function openNoticeSheet() {
+    const sheet = $("noticeSheet");
+    if (!sheet || !sheet.hidden) return;
+    state.noticeFocus = document.activeElement;
+    sheet.hidden = false;
+    $("noticeBtn").setAttribute("aria-expanded", "true");
+    document.body.classList.add("sheet-open");
+    requestAnimationFrame(() => {
+      const closeBtn = $("noticeCloseBtn");
+      if (closeBtn) closeBtn.focus({ preventScroll: true });
+    });
+  }
+  function closeNoticeSheet() {
+    const sheet = $("noticeSheet");
+    if (!sheet || sheet.hidden) return;
+    sheet.hidden = true;
+    $("noticeBtn").setAttribute("aria-expanded", "false");
+    document.body.classList.remove("sheet-open");
+    const prev = state.noticeFocus;
+    state.noticeFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
   }
 
   /* ------------------------- render ------------------------- */
@@ -305,13 +358,14 @@
       ? ""
       : `可用 ${fmtBytes(mem.availableBytes)}${mem.swapTotalBytes ? ` · Swap ${fmtBytes(mem.swapUsedBytes)} / ${fmtBytes(mem.swapTotalBytes)}` : " · Swap 未启用"}`;
 
-    // 03 Uptime
+    // 03 Uptime（只显示天 + 小时；天数大号呈现）
     const upSec = num(sys.uptimeSec);
     const up = fmtUptimeParts(upSec);
-    $("uptimeMain").textContent = up.main;
-    $("uptimeRest").textContent = up.rest;
+    $("uptimeMain").textContent = up.days;
+    $("uptimeUnit").textContent = up.unit;
+    $("uptimeRest").textContent = up.hours;
     $("uptimeSub").textContent = upSec === null ? "等待采样" : "系统已连续运行";
-    $("uptimeSub").title = upSec === null ? "" : `共 ${Math.floor(upSec)} 秒（/proc/uptime）`;
+    $("uptimeSub").title = upSec === null ? "" : `${up.days} 天 ${up.hours}（/proc/uptime）`;
 
     // 04 Docker health: 全部 Docker 容器（经只读 socket 代理）
     const items = Array.isArray(tools.items) ? tools.items : [];
@@ -328,27 +382,10 @@
       $("toolTotal").textContent = "--";
     }
     renderTools(tools, items);
-    renderDocker(d.docker || {});
+    renderDocker(d.docker || {}, d.hiddenContainers || []);
 
-    // ---------- 次要指标（默认折叠） ----------
-    const storageList = Array.isArray(d.storage) ? d.storage : [];
-    const st = storageList.find((x) => x && x.key === "tools") || storageList[0];
-    let diskSummary = "";
-    if (st && st.ok !== false) {
-      const diskPct = clamp(num(st.usagePct) ?? 0, 0, 100);
-      $("diskUsed").textContent = fmtBytes(st.usedBytes);
-      $("diskTotal").textContent = `共 ${fmtBytes(st.totalBytes)}`;
-      $("diskPct").textContent = `${diskPct.toFixed(1)}%`;
-      $("storageBar").style.width = `${diskPct.toFixed(1)}%`;
-      $("diskFree").textContent = fmtBytes(st.freeBytes);
-      diskSummary = `存储 ${diskPct.toFixed(1)}%`;
-    } else {
-      $("diskUsed").textContent = "N/A";
-      $("diskTotal").textContent = "读取失败";
-      $("diskPct").textContent = "--";
-      $("storageBar").style.width = "0%";
-      $("diskFree").textContent = "不可用";
-    }
+    // 硬盘：只判断挂载点是否加载成功，并展示容量占用
+    const diskSummary = renderStorage(d.storage).summary;
 
     if (net.available) {
       $("netRx").textContent = num(net.rxBytesPerSec) === null ? "采样中" : fmtRate(net.rxBytesPerSec);
@@ -358,7 +395,6 @@
       const iface = net.interface || "WAN";
       $("netIface").textContent = `${iface} · WAN 口`;
       $("netIface").title = net.note || "路由器 WAN 口实时出入流量";
-      $("noteNetwork").textContent = `网络统计路由器 WAN 口（${iface}）实时出入流量，由宿主机网络命名空间只读采集。`;
     } else {
       $("netRx").textContent = "--";
       $("netTx").textContent = "--";
@@ -366,7 +402,6 @@
       $("txTotal").textContent = "--";
       $("netIface").textContent = "WAN 不可用";
       $("netIface").title = net.error || net.note || "WAN 采集器未连接";
-      $("noteNetwork").textContent = net.error || "WAN 流量采集器未连接，请确认 nas-net-collector 已启动。";
     }
 
     const tmax = thermal.available ? num(thermal.maxCelsius) : null;
@@ -416,7 +451,6 @@
       ? `cgroup 上限 ${fmtBytes(cg.limitBytes)}`
       : "宿主 /proc/meminfo 视图";
     $("smartReason").textContent = smart.available ? "已接入" : "需宿主权限 · 容器内未接入";
-    $("noteSmart").textContent = smart.available ? "可用" : "不可用";
 
     // 历史趋势
     if (cpuPct !== null && memPct !== null) {
@@ -458,8 +492,109 @@
     }
     return `<span class="docker-metrics">${parts.join("")}</span>`;
   }
-  function renderDocker(docker) {
+  function renderStorage(rawStorage) {
+    const list = Array.isArray(rawStorage) ? rawStorage.filter(Boolean) : [];
+    const okList = list.filter((x) => x.ok !== false);
+    const failed = list.filter((x) => x.ok === false);
+    const mountsEl = $("storeMounts");
+    if (!list.length) {
+      $("diskMeta").textContent = "等待采样";
+      $("diskMeta").title = "";
+      $("diskPct").textContent = "--";
+      $("storageBar").style.width = "0%";
+      setState("diskState", "等待", "idle");
+      if (mountsEl) mountsEl.innerHTML = `<div class="store-row"><span class="store-name">等待采样</span></div>`;
+      return { summary: "" };
+    }
+    if (mountsEl) {
+      mountsEl.innerHTML = list.map((st) => {
+        const loaded = st.ok !== false;
+        const label = String(st.label || st.key || "存储");
+        const pct = clamp(num(st.usagePct) ?? 0, 0, 100);
+        return `<div class="store-row" title="${esc(loaded ? label : `${label}: ${st.error || "读取失败"}`)}">
+          <span class="store-id"><i class="tool-dot ${loaded ? "" : "bad"}"></i><span class="store-name">${esc(label)}</span></span>
+          <span class="store-val ${loaded ? "" : "bad"}">${loaded ? `${pct.toFixed(1)}%` : "加载失败"}</span>
+        </div>`;
+      }).join("");
+    }
+    if (failed.length) {
+      const failedLabels = failed.map((st) => String(st.label || st.key || "挂载点")).join("、");
+      setState("diskState", okList.length ? "部分异常" : "加载失败", "bad");
+      $("diskMeta").textContent = `${okList.length}/${list.length} 个挂载点正常 · ${failedLabels} 未加载`;
+      $("diskMeta").title = failed.map((st) => `${st.label || st.key || "挂载点"}: ${st.error || "读取失败"}`).join(" · ");
+      const primary = okList.find((st) => st.key === "tools") || okList[0];
+      if (primary) {
+        const pct = clamp(num(primary.usagePct) ?? 0, 0, 100);
+        $("diskPct").textContent = `${pct.toFixed(1)}%`;
+        $("storageBar").style.width = `${pct.toFixed(1)}%`;
+        return { summary: `硬盘 ${pct.toFixed(1)}%` };
+      }
+      $("diskPct").textContent = "--";
+      $("storageBar").style.width = "0%";
+      return { summary: "硬盘异常" };
+    }
+    setState("diskState", "已加载", "");
+    const primary = list.find((st) => st.key === "tools") || list[0];
+    const pct = clamp(num(primary && primary.usagePct) ?? 0, 0, 100);
+    $("diskPct").textContent = `${pct.toFixed(1)}%`;
+    $("storageBar").style.width = `${pct.toFixed(1)}%`;
+    const used = fmtBytes(primary && primary.usedBytes);
+    const total = fmtBytes(primary && primary.totalBytes);
+    $("diskMeta").textContent = `${okList.length}/${list.length} 个挂载点正常 · 已用 ${used} / ${total}`;
+    $("diskMeta").title = list.map((st) => {
+      const p = clamp(num(st.usagePct) ?? 0, 0, 100);
+      return `${st.label || st.key || "挂载点"}: 已加载 · 使用率 ${p.toFixed(1)}%`;
+    }).join(" · ");
+    return { summary: `硬盘 ${pct.toFixed(1)}%` };
+  }
+
+  function dockerSortItems(items) {
+    const list = items.slice();
+    const byName = (a, b) => String(a.name || "").localeCompare(String(b.name || ""), "zh-CN");
+    if (state.dockerSort === "name") return list.sort(byName);
+    if (state.dockerSort === "cpu") {
+      return list.sort((a, b) => ((num(b.cpuPct) ?? -1) - (num(a.cpuPct) ?? -1)) || byName(a, b));
+    }
+    if (state.dockerSort === "mem") {
+      return list.sort((a, b) => ((num(b.memBytes) ?? -1) - (num(a.memBytes) ?? -1)) || byName(a, b));
+    }
+    return list;
+  }
+
+  function renderHiddenDocker(rawHidden) {
+    const toggle = $("hiddenToggle");
+    const countEl = $("hiddenCount");
+    const wrap = $("hiddenDockerList");
+    if (!toggle || !countEl || !wrap) return [];
+    const names = Array.from(new Set((Array.isArray(rawHidden) ? rawHidden : []).filter((x) => typeof x === "string" && x.length > 0)));
+    countEl.textContent = String(names.length);
+    toggle.hidden = names.length === 0;
+    if (!names.length) {
+      wrap.hidden = true;
+      wrap.innerHTML = "";
+      toggle.setAttribute("aria-expanded", "false");
+      return names;
+    }
+    wrap.innerHTML = `<div class="hidden-list-head">
+        <span>已隐藏容器</span>
+        <button class="hidden-all-btn" type="button" data-unhide-all="1">全部显示</button>
+      </div>
+      <div class="hidden-rows">
+        ${names.map((name) => `<div class="hidden-row"><span class="hidden-name" title="${esc(name)}">${esc(name)}</span><button class="unhide-btn" type="button" data-unhide-container="${esc(name)}" aria-label="显示容器 ${esc(name)}">显示</button></div>`).join("")}
+      </div>
+      <p class="hidden-hint">隐藏只影响容器列表，不改变 Docker 健康统计与提醒。</p>`;
+    return names;
+  }
+
+  function renderDocker(docker, rawHidden) {
     const listEl = $("dockerList");
+    const sortEl = $("dockerSort");
+    const hiddenNames = renderHiddenDocker(rawHidden);
+    const hiddenSet = new Set(hiddenNames);
+    if (sortEl) {
+      sortEl.value = state.dockerSort;
+      sortEl.disabled = !(docker && docker.available !== false);
+    }
     const available = docker && docker.available !== false;
     const items = available && Array.isArray(docker.items) ? docker.items : [];
     const total = available ? (num(docker.total) ?? items.length) : null;
@@ -502,10 +637,17 @@
     $("dockerSub").textContent = subParts.join(" · ");
     $("dockerSub").title = `全部 Docker 容器 ${total ?? items.length} 个，运行中 ${running ?? 0} 个`;
     const missingStats = items.filter((c) => c.state === "running" && !c.statsAvailable).length;
-    $("dockerNote").textContent = missingStats > 0
+    const hiddenSuffix = hiddenNames.length ? ` · 已隐藏 ${hiddenNames.length} 个` : "";
+    $("dockerNote").textContent = (missingStats > 0
       ? `经只读代理读取；${missingStats} 个运行中容器性能暂不可用`
-      : "经只读代理读取全部容器；CPU 为整机占比，内存为已用减去缓存";
-    listEl.innerHTML = items.map((c) => {
+      : "经只读代理读取全部容器；CPU 为整机占比，内存为已用减去缓存") + hiddenSuffix;
+
+    const visibleItems = dockerSortItems(items.filter((c) => !hiddenSet.has(c.name)));
+    if (!visibleItems.length) {
+      listEl.innerHTML = `<div class="empty docker-empty"><b>全部容器已隐藏</b><span>点击上方「已隐藏 ${hiddenNames.length}」可重新显示</span></div>`;
+      return;
+    }
+    listEl.innerHTML = visibleItems.map((c) => {
       const meta = dockerStateMeta(c);
       const isTc = c.name === "tools-center";
       const title = [
@@ -518,11 +660,11 @@
           ? `网络累计 ↓ ${fmtBytes(c.netRxBytes)} ↑ ${fmtBytes(c.netTxBytes)}`
           : "",
       ].filter(Boolean).join(" · ");
-      const inner = `<span class="tool-main"><i class="tool-dot ${esc(meta.dot)}"></i><span class="tool-text"><span class="tool-name">${esc(c.name)}</span>${dockerMetricsHtml(c)}</span></span>
-        <span class="tool-trail"><span class="tool-status ${esc(meta.cls)}">${esc(meta.label)}</span>${isTc ? '<i class="chevron" aria-hidden="true"></i>' : ""}</span>`;
+      const main = `<span class="tool-main"><i class="tool-dot ${esc(meta.dot)}"></i><span class="tool-text"><span class="tool-name">${esc(c.name)}</span>${dockerMetricsHtml(c)}</span></span>`;
+      const actions = `<span class="docker-actions"><span class="tool-trail"><span class="tool-status ${esc(meta.cls)}">${esc(meta.label)}</span>${isTc ? '<i class="chevron" aria-hidden="true"></i>' : ""}</span><button class="row-hide-btn" type="button" data-hide-container="${esc(c.name)}" aria-label="隐藏容器 ${esc(c.name)}" title="隐藏容器">${ICON_EYE_OFF}</button></span>`;
       return isTc
-        ? `<a class="tool-row docker-row" href="/" title="${esc(title)}">${inner}</a>`
-        : `<div class="tool-row docker-row" title="${esc(title)}">${inner}</div>`;
+        ? `<div class="tool-row docker-row"><a class="docker-link" href="/" title="${esc(title)}">${main}</a>${actions}</div>`
+        : `<div class="tool-row docker-row" title="${esc(title)}">${main}${actions}</div>`;
     }).join("");
   }
 
@@ -772,6 +914,81 @@
       resizeTimer = setTimeout(drawChart, 100);
     });
 
+    // 值得注意：顶部按钮 → 弹层
+    $("noticeBtn").addEventListener("click", openNoticeSheet);
+    $("noticeCloseBtn").addEventListener("click", closeNoticeSheet);
+    $("noticeSheet").addEventListener("click", (ev) => {
+      if (ev.target === ev.currentTarget) closeNoticeSheet();
+    });
+    $("noticeSheet").addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeNoticeSheet();
+        return;
+      }
+      if (ev.key !== "Tab") return;
+      const list = noticeFocusables();
+      if (!list.length) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first.focus();
+      }
+    });
+
+    $("dockerSort").value = state.dockerSort;
+    $("dockerSort").addEventListener("change", (ev) => {
+      state.dockerSort = DOCKER_SORTS.includes(ev.target.value) ? ev.target.value : DEFAULT_DOCKER_SORT;
+      saveDockerSort(state.dockerSort);
+      if (state.lastData) {
+        renderDocker(state.lastData.docker || {}, state.lastData.hiddenContainers || []);
+      }
+    });
+
+    $("dockerList").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest(".row-hide-btn");
+      if (!btn || btn.disabled || !state.lastData) return;
+      const name = btn.dataset.hideContainer;
+      if (!name) return;
+      btn.disabled = true;
+      try {
+        const r = await postJson(DOCKER_HIDE_API, { name });
+        state.lastData.hiddenContainers = Array.isArray(r.hiddenContainers) ? r.hiddenContainers : [];
+        renderDocker(state.lastData.docker || {}, state.lastData.hiddenContainers);
+      } catch (err) {
+        btn.disabled = false;
+        showAlert(`隐藏容器失败：${err && err.message ? err.message : "请求失败"}`, "warn");
+      }
+    });
+
+    $("hiddenToggle").addEventListener("click", () => {
+      const wrap = $("hiddenDockerList");
+      const opening = wrap.hidden;
+      wrap.hidden = !opening;
+      $("hiddenToggle").setAttribute("aria-expanded", opening ? "true" : "false");
+    });
+
+    $("hiddenDockerList").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-unhide-all], [data-unhide-container]");
+      if (!btn || btn.disabled || !state.lastData) return;
+      const all = btn.hasAttribute("data-unhide-all");
+      const name = btn.dataset.unhideContainer;
+      if (!all && !name) return;
+      btn.disabled = true;
+      try {
+        const r = await postJson(DOCKER_UNHIDE_API, all ? { all: true } : { name });
+        state.lastData.hiddenContainers = Array.isArray(r.hiddenContainers) ? r.hiddenContainers : [];
+        renderDocker(state.lastData.docker || {}, state.lastData.hiddenContainers);
+      } catch (err) {
+        btn.disabled = false;
+        showAlert(`显示容器失败：${err && err.message ? err.message : "请求失败"}`, "warn");
+      }
+    });
+
     $("noticeList").addEventListener("click", async (ev) => {
       const btn = ev.target.closest(".notice-ignore");
       if (!btn || btn.disabled) return;
@@ -786,6 +1003,10 @@
           state.lastData.ignoredNoticeCount = num(r.ignoredNoticeCount) ?? ((num(state.lastData.ignoredNoticeCount) ?? 0) + 1);
           state.noticeSignature = null;
           renderNotices(state.lastData.notices, state.lastData.ignoredNoticeCount);
+          if (!$("noticeSheet").hidden) {
+            const next = $("noticeList").querySelector(".notice-ignore") || $("noticeCloseBtn");
+            if (next) next.focus({ preventScroll: true });
+          }
         }
         poll();
       } catch (err) {
@@ -807,6 +1028,7 @@
         if (state.lastData) state.lastData.ignoredNoticeCount = 0;
         await poll();
         state.noticeSignature = null;
+        if (!$("noticeSheet").hidden) $("noticeCloseBtn").focus({ preventScroll: true });
       } catch (err) {
         btn.disabled = false;
         btn.textContent = old;

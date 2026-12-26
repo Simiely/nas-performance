@@ -18,8 +18,9 @@
 - **WAN 不是容器网卡**：Tools Center 容器在独立网络命名空间，`/proc/net/dev` 只能看到容器自己的网卡；WAN 必须由 host 网络 sidecar（`net-exporter.mjs`）经共享卷 Unix socket `/app/data/host-net.sock` 提供。采集器不可用时显示「WAN 不可用」，**不要回退容器网卡**。
 - **Docker stats 用 `one-shot=1` + 并发 + 快照差值**：默认 `stream=false` 会等两个采样周期，多容器并发容易超时；CPU 口径为 `(cpu_delta / system_delta) * 100`（占整机 0–100%，非单核 100%）；列表每 3 秒缓存一次。
 - **按需采样**：后端不得添加后台定时器；只有 `/api/metrics` 被调用时才读取 `/proc`、statfs、Docker、WAN socket。前端页面不可见/暂停时必须停止轮询（`visibilitychange` / `pagehide` / `pageshow`）。
-- **「值得注意」提醒 ID 必须稳定**（如 `docker:unhealthy:<name>`、`docker:stopped:<name>`、`wan:unavailable`）；忽略列表持久化到 `DATA_DIR/ignored-notices.json`（最多 200 条，只接受 `[A-Za-z0-9_.:-]{1,160}`），不要在内存里做唯一状态。
-- **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore` 写数据目录中的忽略列表；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`，改布局复测 320/360/390/1440 无溢出与裁剪。
+- **「值得注意」提醒 ID 必须稳定**（如 `docker:unhealthy:<name>`、`docker:stopped:<name>`、`wan:unavailable`、`storage:unavailable:<key>`）；忽略列表持久化到 `DATA_DIR/ignored-notices.json`（最多 200 条，只接受 `[A-Za-z0-9_.:-]{1,160}`），不要在内存里做唯一状态。
+- **容器隐藏 ≠ 监控口径**：`DATA_DIR/hidden-containers.json` 只保存界面隐藏列表（原子写、名称校验、最多 200 个），前端仅过滤 Docker 列表展示；`docker.total/running/unhealthy` 与提醒仍按全部容器统计，恢复单个用 `{name}`、恢复全部用 `{all:true}`。排序偏好仅存 `localStorage`（`nas-performance.docker-sort`）。
+- **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore`、`/api/docker/hide|unhide` 写数据目录中的忽略/隐藏 JSON；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`；「值得注意」弹层需 `role=dialog`、`aria-modal`、Esc/遮罩关闭、焦点循环与回退；改布局复测 320/360/390/1440 无溢出与裁剪。硬盘卡只显示 `storage[].ok` 挂载加载状态与容量，不得用 `ok` 推断物理盘 SMART 健康。
 
 ## 约定
 
@@ -36,7 +37,7 @@ python3 tools/repo-kit/check_repo.py --root .
 python3 tools/repo-kit/generate.py --root . --check
 pwsh tools/update-repo-kit.ps1 -Check
 npm run check     # node --check 全部 JS
-npm test          # node:test 后端接口 + 提醒忽略/恢复持久化
+npm test          # node:test 后端接口 + 提醒忽略/恢复 + 容器隐藏/恢复 + 挂载异常
 node server.mjs 8100
 curl http://127.0.0.1:8100/health
 ```

@@ -1,6 +1,6 @@
 # nas-performance
 
-Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、Docker 容器列表与「值得注意」提醒**。
+Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、硬盘加载状态、CPU/内存趋势与可排序/隐藏的 Docker 容器列表**；**「值得注意」以页面顶部按钮 + 数量徽标呈现，点击弹层查看详情**。
 
 ## 平台版（tools-center）
 
@@ -18,26 +18,28 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 
 ## 功能特性
 
-- **四个核心磁贴**：运行时间（`/proc/uptime`）、CPU 使用率、内存使用率、Docker 健康度（全部 Docker 容器运行中/总数与异常状态），大号等宽数字置顶。
+- **四个核心磁贴**：运行时间（显示天 + 小时，天数大号呈现，不再显示分钟）、CPU 使用率、内存使用率、Docker 健康度（全部 Docker 容器运行中/总数与异常状态），大号等宽数字置顶。
+- **「值得注意」顶部按钮 + 弹层**：页面顶部显示提醒按钮与数量徽标，点击打开详情弹层（移动端底部 sheet / 桌面居中 dialog，支持 Esc / 遮罩关闭与焦点回退）；聚合 Docker 不可用、容器异常/重启/暂停/已停止/统计失败、Tools Center 不可用、WAN 不可用、存储挂载异常、温度/CPU/内存/存储阈值等；单条可忽略并持久化到 `/app/data/ignored-notices.json`，忽略后按钮与弹层数字立即减少，支持一键恢复已忽略。原页面底部常驻「注意事项」已移除。
 - **网络使用（WAN）**：展示 NAS 宿主路由器默认路由接口（如 `eth0`）的下行/上行实时速率与累计字节；不把容器网卡流量误当整机 WAN。
 - **温度**：读取容器可见的 thermal/hwmon 最高温度与传感器分组；不可用时明确显示「不可用/需宿主权限」，不伪造数据。
-- **Docker 全容器列表**：经只读 Docker socket proxy 读取全部容器，展示状态/健康、CPU 整机占比、内存占用与上限；使用 `one-shot=1` + 并发 + 快照差值避免默认 stats 双采样超时。
-- **「值得注意」提醒**：聚合 Docker 不可用、容器异常/重启/暂停/已停止/统计失败、Tools Center 不可用、WAN 不可用、温度/CPU/内存/存储阈值等；单条可忽略并持久化到 `/app/data/ignored-notices.json`，支持一键恢复。
+- **硬盘加载状态**：读取 `/app/tools`、`/app/data` 挂载点是否加载成功（`statfs`）并展示容量占用；挂载失败时卡片显示「部分异常/加载失败」，同时生成 `storage:unavailable:<key>` 提醒。SMART/物理硬盘健康仍以「需宿主权限」占位，不伪造数据。
+- **CPU / 内存趋势前移**：趋势图位于 Docker 容器列表之前，首屏更早看到变化趋势。
+- **Docker 全容器列表**：经只读 Docker socket proxy 读取全部容器，展示状态/健康、CPU 整机占比、内存占用与上限；使用 `one-shot=1` + 并发 + 快照差值避免默认 stats 双采样超时。支持按**异常优先 / CPU 占用 / 内存占用 / 名称**排序（`localStorage` 记忆），并支持隐藏单个容器（持久化到 `/app/data/hidden-containers.json`）；「已隐藏 N」可展开恢复单个或全部，隐藏只影响列表显示，不改变 Docker 健康统计与提醒。
 - **按需采样**：页面未打开、已关闭或处于后台时前端不请求 `/api/metrics`；后端无后台定时采样，只有收到 `/api/metrics` 请求时才采集。
-- **其他指标**：CPU/内存趋势图、存储容量、运行环境与 Tools Center 工具入口折叠在「更多指标」中。
+- **其他指标**：存储挂载明细、运行环境与 Tools Center 工具入口折叠在「更多指标」中。
 
 ## 数据口径与边界
 
 | 数据 | 来源 | 说明 |
 |---|---|---|
 | CPU / 内存 / 运行时间 | 容器内 `/proc`、cgroup | 为容器可见的整机 `/proc` 视图（容器与宿主共享内核），非单容器限额；无 cgroup 限额时按整机内存展示 |
-| 存储 | `statfs` | `/app/tools` 与 `/app/data` 挂载卷容量 |
+| 存储 | `statfs` | `/app/tools` 与 `/app/data` 挂载点是否加载成功及容量；不代表物理硬盘 SMART 健康度 |
 | Docker | 只读代理 `DOCKER_PROXY_URL` | 全部宿主机容器；代理不可用时明确报错，不影响其他指标 |
 | WAN 网络 | host 网络 sidecar + Unix socket | 只读 `/proc/net/dev` 与 `/proc/net/route`，仅页面请求时采样；采集器未连接时显示 WAN 不可用，不回退容器网卡 |
 | 温度 | `/sys/class/thermal`、hwmon | 容器内可见传感器的最高值；无传感器时显示占位说明 |
 | Tools Center 工具 | `TC_API_URL` | 工具运行状态与 `/tool/<id>/` 直达入口 |
 
-所有接口只读（除忽略/恢复提醒写入数据目录），不暴露命令执行、文件写入、管理密码、Docker socket 或 AI 令牌。
+所有接口只读（除忽略/恢复提醒与隐藏/显示容器写入数据目录中的 JSON），不暴露命令执行、文件写入、管理密码、Docker socket 或 AI 令牌。
 
 ## 快速开始
 
@@ -74,19 +76,21 @@ curl http://<平台地址>:2626/tool/nas-performance/api/metrics
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/health` | 健康检查 `{"ok":true,"ts":...}` |
-| GET | `/api/metrics` | 指标 JSON 快照（页面每 2 秒请求，500ms 缓存合并并发） |
+| GET | `/api/metrics` | 指标 JSON 快照（页面每 2 秒请求，500ms 缓存合并并发；包含 `notices`、`ignoredNoticeCount`、`hiddenContainers`） |
 | GET | `/`、`/index.html`、`/style.css`、`/app.js` | 前端静态资源 |
 | POST | `/api/notices/ignore` | body `{"id":"..."}` 持久化忽略单条提醒 |
 | POST | `/api/notices/restore` | 清空忽略列表，恢复全部提醒 |
+| POST | `/api/docker/hide` | body `{"name":"<容器名>"}` 持久化隐藏容器（只影响列表展示） |
+| POST | `/api/docker/unhide` | body `{"name":"<容器名>"}` 恢复单个，或 `{"all":true}` 恢复全部隐藏容器 |
 
 ## 开发与验收
 
 ```bash
 npm run check   # 语法校验
-npm test        # node:test 后端接口与忽略/恢复持久化测试
+npm test        # node:test 后端接口、提醒忽略/恢复、容器隐藏/恢复与挂载异常测试
 ```
 
-前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；所有按钮与工具行触控区 ≥44×44px。
+前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；所有按钮与工具行触控区 ≥44×44px；「值得注意」弹层支持 Esc/遮罩关闭与焦点回退，忽略后数量即时减少；Docker 排序与隐藏/恢复可用，隐藏不改变健康统计。
 
 仓库校验命令（repo-kit 机器层）见 [`docs/usage.md`](docs/usage.md)。
 

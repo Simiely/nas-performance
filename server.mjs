@@ -1,5 +1,5 @@
 // nas-performance/server.mjs - NAS 性能监控 app 后端（零依赖）
-// 路由：GET /health | GET /api/metrics | GET / | GET /index.html | GET /style.css | GET /app.js
+// 路由：GET /health | GET /api/metrics | GET / | GET /index.html | GET /style.css | GET /app.js | POST /api/notices/* | POST /api/docker/hide|unhide
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -22,7 +22,9 @@ const DOCKER_PROXY_URL = (() => {
 const DOCKER_CACHE_MS = 3000;
 const HOST_NET_SOCKET = process.env.HOST_NET_SOCKET || "/app/data/host-net.sock";
 const IGNORED_NOTICES_PATH = path.join(DATA_PATH, "ignored-notices.json");
+const HIDDEN_CONTAINERS_PATH = path.join(DATA_PATH, "hidden-containers.json");
 const MAX_IGNORED_NOTICES = 200;
+const MAX_HIDDEN_CONTAINERS = 200;
 
 function safeRead(p) {
   try { return fs.readFileSync(p, "utf8"); } catch { return null; }
@@ -599,6 +601,27 @@ function writeIgnoredNoticeIds(ids) {
   fs.renameSync(tmp, IGNORED_NOTICES_PATH);
   return clean;
 }
+function isValidContainerName(name) {
+  return typeof name === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(name);
+}
+function readHiddenContainerNames() {
+  try {
+    const raw = fs.readFileSync(HIDDEN_CONTAINERS_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    const names = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.names) ? parsed.names : []);
+    return Array.from(new Set(names.filter(isValidContainerName))).slice(0, MAX_HIDDEN_CONTAINERS);
+  } catch {
+    return [];
+  }
+}
+function writeHiddenContainerNames(names) {
+  fs.mkdirSync(DATA_PATH, { recursive: true });
+  const clean = Array.from(new Set((Array.isArray(names) ? names : []).filter(isValidContainerName))).slice(0, MAX_HIDDEN_CONTAINERS);
+  const tmp = `${HIDDEN_CONTAINERS_PATH}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, names: clean }, null, 2));
+  fs.renameSync(tmp, HIDDEN_CONTAINERS_PATH);
+  return clean;
+}
 function buildNotices({ cpu, memory, storage, network, thermal, tools, docker }) {
   const list = [];
   const seen = new Set();
@@ -707,11 +730,19 @@ function buildNotices({ cpu, memory, storage, network, thermal, tools, docker })
     });
   }
   for (const st of Array.isArray(storage) ? storage : []) {
-    if (!st || st.ok === false) continue;
+    if (!st) continue;
+    const key = String(st.key || st.label || "storage").replace(/[^A-Za-z0-9_.:-]/g, "_");
+    const label = String(st.label || key);
+    if (st.ok === false) {
+      add({
+        id: `storage:unavailable:${key}`, severity: "warning", category: "storage",
+        title: `硬盘挂载异常：${label}`,
+        detail: st.error || "无法读取挂载点容量",
+      });
+      continue;
+    }
     const pct = Number(st.usagePct);
     if (!Number.isFinite(pct) || pct < 90) continue;
-    const key = String(st.key || st.label || "storage");
-    const label = String(st.label || key);
     add({
       id: `storage:high:${key}`, severity: pct >= 95 ? "critical" : "warning", category: "storage",
       title: `存储空间不足：${label}`,
@@ -757,6 +788,7 @@ async function getMetrics() {
     const [network, tools, ver, docker] = await Promise.all([sampleNetwork(), collectTools(), fetchJson(TC_VERSION_URL), getDocker()]);
     const ignoredIds = readIgnoredNoticeIds();
     const ignoredSet = new Set(ignoredIds);
+    const hiddenContainers = readHiddenContainerNames();
     const allNotices = buildNotices({ cpu, memory, storage, network, thermal, tools, docker });
     const notices = allNotices.filter((n) => !ignoredSet.has(n.id));
     const data = {
@@ -795,6 +827,7 @@ async function getMetrics() {
       docker,
       notices,
       ignoredNoticeCount: ignoredIds.length,
+      hiddenContainers,
       notes: [
         "CPU / 内存来自整机 /proc 视图；Docker 容器数据经只读代理读取，CPU 为整机占比",
         network.available
@@ -874,6 +907,43 @@ const server = http.createServer(async (req, res) => {
         metricsCache.at = 0;
         metricsCache.data = null;
         return sendJson(res, 200, { ok: true, ignoredNoticeCount: 0 }, req.method);
+      }
+      if (p === "/api/docker/hide") {
+        let body;
+        try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message || "请求体解析失败" }, req.method); }
+        const name = String((body && body.name) || "").trim();
+        if (!isValidContainerName(name)) {
+          return sendJson(res, 400, { ok: false, error: "无效的容器名" }, req.method);
+        }
+        const names = readHiddenContainerNames();
+        if (!names.includes(name)) {
+          if (names.length >= MAX_HIDDEN_CONTAINERS) {
+            return sendJson(res, 400, { ok: false, error: `隐藏列表已满（最多 ${MAX_HIDDEN_CONTAINERS} 项）` }, req.method);
+          }
+          names.push(name);
+          try { writeHiddenContainerNames(names); } catch { return sendJson(res, 500, { ok: false, error: "保存隐藏设置失败" }, req.method); }
+        }
+        metricsCache.at = 0;
+        metricsCache.data = null;
+        return sendJson(res, 200, { ok: true, name, hiddenContainers: names, hiddenContainerCount: names.length }, req.method);
+      }
+      if (p === "/api/docker/unhide") {
+        let body;
+        try { body = await readJsonBody(req); } catch (e) { return sendJson(res, 400, { ok: false, error: e.message || "请求体解析失败" }, req.method); }
+        let names;
+        if (body && body.all === true) {
+          names = [];
+        } else {
+          const name = String((body && body.name) || "").trim();
+          if (!isValidContainerName(name)) {
+            return sendJson(res, 400, { ok: false, error: "无效的容器名" }, req.method);
+          }
+          names = readHiddenContainerNames().filter((x) => x !== name);
+        }
+        try { writeHiddenContainerNames(names); } catch { return sendJson(res, 500, { ok: false, error: "保存隐藏设置失败" }, req.method); }
+        metricsCache.at = 0;
+        metricsCache.data = null;
+        return sendJson(res, 200, { ok: true, hiddenContainers: names, hiddenContainerCount: names.length }, req.method);
       }
       return sendJson(res, 404, { ok: false, error: "not found" }, req.method);
     }

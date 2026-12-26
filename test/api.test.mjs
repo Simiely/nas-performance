@@ -26,8 +26,9 @@ async function waitHealth() {
   throw new Error("server did not become healthy");
 }
 
-test("metrics, WAN sidecar, notices ignore/restore and persistence", async () => {
+test("metrics, WAN sidecar, notices ignore/restore and hidden containers persistence", async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "nas-perf-data-"));
+  fs.mkdirSync(path.join(dataDir, "tools"), { recursive: true });
   let count = 0;
   const mock = http.createServer((req, res) => {
     count++;
@@ -86,6 +87,9 @@ test("metrics, WAN sidecar, notices ignore/restore and persistence", async () =>
     assert.equal(m1.network.available, true);
     assert.equal(m1.network.interface, "eth0");
     assert.ok(m1.network.rxTotalBytes >= 1_100_000);
+    assert.ok(Array.isArray(m1.storage) && m1.storage.length > 0);
+    assert.equal(m1.storage.every((s) => s.ok === true), true);
+    assert.deepEqual(m1.hiddenContainers, []);
 
     const bad = await post("/api/notices/ignore", { id: "bad id!" });
     assert.equal(bad.status, 400);
@@ -111,6 +115,45 @@ test("metrics, WAN sidecar, notices ignore/restore and persistence", async () =>
     const m3 = await getMetrics();
     assert.equal(m3.ignoredNoticeCount, 0);
     assert.equal(m3.notices.some((n) => n.id === target.id), true);
+
+    // 隐藏容器：持久化、校验、恢复单个与全部
+    const badHide = await post("/api/docker/hide", { name: "../bad" });
+    assert.equal(badHide.status, 400);
+    const hide1 = await post("/api/docker/hide", { name: "navidrome" });
+    assert.equal(hide1.status, 200);
+    assert.deepEqual(hide1.data.hiddenContainers, ["navidrome"]);
+    assert.equal(hide1.data.hiddenContainerCount, 1);
+    const hideDup = await post("/api/docker/hide", { name: "navidrome" });
+    assert.equal(hideDup.status, 200);
+    assert.deepEqual(hideDup.data.hiddenContainers, ["navidrome"]);
+    const hide2 = await post("/api/docker/hide", { name: "redis" });
+    assert.equal(hide2.status, 200);
+    assert.deepEqual(hide2.data.hiddenContainers, ["navidrome", "redis"]);
+
+    const mHidden = await getMetrics();
+    assert.deepEqual(mHidden.hiddenContainers, ["navidrome", "redis"]);
+    const hiddenFile = JSON.parse(fs.readFileSync(path.join(dataDir, "hidden-containers.json"), "utf8"));
+    assert.deepEqual(hiddenFile.names, ["navidrome", "redis"]);
+
+    const badUnhide = await post("/api/docker/unhide", { name: "" });
+    assert.equal(badUnhide.status, 400);
+    const unhide1 = await post("/api/docker/unhide", { name: "navidrome" });
+    assert.equal(unhide1.status, 200);
+    assert.deepEqual(unhide1.data.hiddenContainers, ["redis"]);
+    const unhideAll = await post("/api/docker/unhide", { all: true });
+    assert.equal(unhideAll.status, 200);
+    assert.deepEqual(unhideAll.data.hiddenContainers, []);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, "hidden-containers.json"), "utf8")).names, []);
+    const mCleared = await getMetrics();
+    assert.deepEqual(mCleared.hiddenContainers, []);
+
+    // 挂载点不可读时：storage.ok=false 且生成 storage:unavailable 提醒
+    fs.rmSync(path.join(dataDir, "tools"), { recursive: true, force: true });
+    await new Promise((r) => setTimeout(r, 600));
+    const mNoMount = await getMetrics();
+    const toolsStorage = mNoMount.storage.find((s) => s.key === "tools");
+    assert.equal(toolsStorage.ok, false);
+    assert.equal(mNoMount.notices.some((n) => n.id === "storage:unavailable:tools"), true);
   } finally {
     child.kill();
     await new Promise((resolve) => mock.close(resolve));

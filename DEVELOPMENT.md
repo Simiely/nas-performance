@@ -3,14 +3,14 @@
 ## 项目概览
 
 - 目标读者：维护 NAS 性能监控应用的后继开发者，以及接手排查指标/部署问题的 AI。
-- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、全部 Docker 容器与可忽略的「值得注意」提醒。
-- 不做什么：不提供命令执行、文件写入（除提醒忽略状态）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据。
+- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、硬盘挂载加载状态、CPU/内存趋势与可排序/隐藏的全部 Docker 容器；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复。
+- 不做什么：不提供命令执行、文件写入（除界面状态：提醒忽略/恢复与容器隐藏/显示的 JSON）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据；硬盘卡只判断挂载点是否加载成功，不宣称物理硬盘健康。
 
 ## 架构说明
 
 ```text
 nas-performance/
-├── server.mjs           # HTTP 路由 / 指标采集 / 静态资源分发 / 提醒忽略持久化
+├── server.mjs           # HTTP 路由 / 指标采集 / 静态资源分发 / 提醒忽略与容器隐藏持久化
 ├── net-exporter.mjs     # host 网络只读 sidecar：读取默认路由接口 /proc/net/dev，写 Unix socket
 ├── public/              # 原生 HTML/CSS/JS + Canvas 前端
 ├── test/api.test.mjs    # node:test 后端接口与持久化测试
@@ -23,11 +23,11 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求。
+1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、核心磁贴、网络/温度、硬盘加载状态、趋势图与可排序/隐藏的 Docker 列表。
 2. `server.mjs` 在收到请求时按需采集 `/proc`、`statfs`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 WAN Unix socket `/app/data/host-net.sock`；进程内没有后台定时采样。
 3. WAN 数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：只读 `/proc/net/dev` 与 `/proc/net/route`，按默认路由识别 WAN 口（可用 `WAN_IFACE` 覆盖），经共享数据卷的 Unix socket 响应请求；采集器不可用时显示「WAN 不可用」，不回退容器网卡。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
-5. 提醒列表由 `server.mjs` 根据指标汇总；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。
+5. 提醒列表由 `server.mjs` 根据指标汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 持久化到 `DATA_DIR/hidden-containers.json`，仅影响页面列表展示，不影响 Docker 健康统计与提醒；排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
 
 完整部署 compose、后端路由、返回结构、前端结构与验收细则见 [`docs/architecture.md`](docs/architecture.md)。文档校验与新页流程见 [`docs/usage.md`](docs/usage.md)，导航见 [`docs/index.md`](docs/index.md)。
 
@@ -67,7 +67,16 @@ nas-performance/
 - 问题：用户忽略一条提醒（例如长期停止的容器）后，容器重启或服务重启又反复出现。
 - 根因：忽略列表仅保存在进程内存，或提醒 ID 包含时间戳/动态文本导致无法稳定匹配。
 - 解决：每条提醒使用稳定 ID（如 `docker:stopped:<name>`、`docker:unhealthy:<name>`、`wan:unavailable`）；`/api/notices/ignore` 原子写入 `ignored-notices.json`（最多 200 条，ID 限制 `[A-Za-z0-9_.:-]{1,160}`），`/api/notices/restore` 清空恢复。
-- 预防：新增提醒类型时先定义稳定 ID 规则；检测失败类提醒也要有固定 ID，避免每次文案变化生成新条目。
+- 预防：新增提醒类型时先定义稳定 ID 规则；检测失败类提醒也要有固定 ID，避免每次文案变化生成新条目。挂载读取失败使用 `storage:unavailable:<key>`，不要与容量阈值 `storage:high:<key>` 混用。
+
+### 问题：Docker 容器太多/太吵，需要隐藏与排序；硬盘信息该显示什么
+
+**TL;DR**：容器隐藏是界面偏好而非监控口径，持久化到 `DATA_DIR/hidden-containers.json` 且不影响健康统计/提醒；排序是纯前端偏好存 `localStorage`；硬盘只展示 `/app/tools`、`/app/data` 挂载点是否加载成功与容量，不伪造 SMART。
+
+- 问题：全部 Docker 容器常驻时列表过长，重要容器被淹没；容器隐藏若影响健康统计会让总览数字失真；容器内无法读取物理硬盘 SMART，用户只需要知道硬盘挂载有没有正确加载。
+- 根因：界面展示偏好与监控口径没有分层；Docker 只读代理可拿到容器状态但拿不到宿主机物理盘设备；`fs.statfsSync` 只能证明挂载点可读及容量。
+- 解决：Docker 列表提供「异常优先 / CPU 占用 / 内存占用 / 名称」排序；每行提供 44px 眼睛按钮隐藏容器，`POST /api/docker/hide|unhide` 原子写入 `hidden-containers.json`（名称校验 `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`，最多 200 个），「已隐藏 N」展开可恢复单个或 `all:true` 全部；隐藏仅过滤列表，`docker.total/running/unhealthy` 与提醒仍按全部容器统计。硬盘卡依据 `storage[].ok` 显示「已加载/部分异常/加载失败」，失败时生成 `storage:unavailable:<key>`；SMART 保持「需宿主权限」说明。
+- 预防：不要把隐藏列表用于告警屏蔽（忽略提醒才是持久化静音路径）；新增写接口必须限制 body 校验、原子写与数量上限；不要用 `statfs.ok` 推断物理盘健康。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 
