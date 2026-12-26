@@ -66,7 +66,7 @@ import { loadStorage } from "./views/disks.js";
     });
     $("dockerSheet").addEventListener("keydown", (ev) => trapSheetTab($("dockerSheet"), ev, closeDockerSheet));
 
-    // 更多信息卡片 → 运行环境与 Tools Center 工具弹窗
+    // 已部署工具卡片 → Tools Center 工具弹窗
     $("moreTile").addEventListener("click", openMoreSheet);
     $("moreCloseBtn").addEventListener("click", closeMoreSheet);
     $("moreSheet").addEventListener("click", (ev) => {
