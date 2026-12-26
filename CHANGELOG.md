@@ -1,3 +1,11 @@
+## v1.8.3 — 2026-12-26
+
+### 手机端顶部收紧：只保留一层导航高度
+
+- **去掉导航栏与首排卡片之间的空带**：≤720px 时 `.topbar` 下边距由 8px 改为 0，`.shell` 顶部不再叠加额外间距，首排核心磁贴紧接 44px 导航栏（390px 下磁贴 y 由 52 变为 44）；导航栏仍保持 44px 与全部 ≥44×44px 触控目标。
+- **安全区只在主屏幕独立 Web App 生效**：移动端默认 `.topbar` 高 44px、无 `padding-top`，`.shell` 底部 24px；仅在 `@media (max-width:720px) and (display-mode: standalone)` 下才叠加 `env(safe-area-inset-top)` 与底部安全区，避免普通浏览器/应用内 WebView 已经避开系统栏后又额外多出一层安全区空白。
+- **版本与文档**：版本号 1.8.3；同步 README / AGENTS / schema 模板 / DEVELOPMENT / docs/architecture；`npm run check` 50 files OK，`npm test` 18/18 通过；Playwright 320/360/390/768/1024/1440 无溢出/裁剪/小触控目标，移动端顶部到首张卡片为 44px，卡片等高等宽关系不变。
+
 ## v1.8.2 — 2026-12-26
 
 ### 已部署工具卡片分为静态 / 服务两列大号数字

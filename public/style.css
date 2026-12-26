@@ -1576,15 +1576,16 @@ body.sheet-open { overflow: hidden; }
 }
 
 @media (max-width: 720px) {
+  /* 普通浏览器 / 应用内 WebView 的系统栏由宿主处理，不再叠加安全区空白 */
   .shell {
-    padding: 0 16px calc(24px + env(safe-area-inset-bottom));
+    padding: 0 16px 24px;
   }
 
   /* single-line navigation bar with 44pt controls */
   .topbar {
-    height: calc(44px + env(safe-area-inset-top));
-    margin: 0 0 8px;
-    padding-top: env(safe-area-inset-top);
+    height: 44px;
+    margin: 0;
+    padding-top: 0;
   }
   .topbar-inner {
     height: 44px;
@@ -1723,6 +1724,17 @@ body.sheet-open { overflow: hidden; }
   .subcard-head { margin-bottom: 7px; font-size: 13px; }
   .subcard-head .sub { font-size: 11.5px; }
   .sensor-list { font-size: 12px; }
+}
+
+/* 仅主屏幕独立 Web App 才需要给刘海/底部指示条留安全区 */
+@media (max-width: 720px) and (display-mode: standalone) {
+  .shell {
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+  .topbar {
+    height: calc(44px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
 }
 
 @media (max-width: 380px) {

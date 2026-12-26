@@ -218,3 +218,12 @@ nas-performance/
 - 根因：`renderToolsCard()` 只取 `tools.total/online`，没有消费 `tools.items[].type`；摘要区域是单行文本容器，无法承载两列指标。
 - 解决：新增纯函数模块 `views/more-view.js`：`classifyTools()` 将 `type === "static"`（或 `status === "static"`）计为静态、`type === "app"` 计为服务、`link` 不计入；`toolsCountLabel()` 生成 `静态 N · 服务 M` 无障碍文案。`#moreSummary` 改为两列 `.more-count`（标签 11–11.5px，数字桌面 34px / ≤720px 32px / ≤380px 30px），`renderToolsCard()` 只更新 `#moreStaticCount` / `#moreServiceCount` 与 `aria-label`，保留单格卡片尺寸与状态区等高。
 - 预防：卡片摘要中新增分类统计必须与 Tools Center 原始 `type` 口径一致并补纯函数单测（`test/more-view.test.mjs`）；布局修改需回归 320/360/390/768/1024/1440 无溢出、数字不截断、卡片与温度卡等高。
+
+### 问题：手机端导航栏与首排卡片之间多出一层空带
+
+**TL;DR**：移动端导航栏下边距改为 0、首排卡片紧接导航栏；安全区 `env(safe-area-inset-*)` 只在主屏幕 standalone 模式生效。
+
+- 问题：手机端 44px 导航栏下方仍有 8px 空带，加上部分浏览器/应用内 WebView 已避开系统栏却仍返回 `safe-area-inset-top`，顶部看起来叠了两层高度。
+- 根因：≤720px 的 `.topbar` 保留了 `margin: 0 0 8px` 与 `padding-top: env(safe-area-inset-top)`，且未区分 standalone 与普通浏览器/应用内 WebView。
+- 解决：≤720px `.topbar` 改为 `height:44px; margin:0; padding-top:0`，`.shell` 默认底部 24px；新增 `@media (max-width:720px) and (display-mode: standalone)` 才叠加顶部/底部安全区。导航栏仍保持 44px 与 ≥44×44px 触控目标，390px 下首排磁贴 y 从 52 变为 44。
+- 预防：安全区只用于页面真正铺满屏幕的 standalone 场景；改移动端顶部布局需回归 320/360/390 的导航栏高度、首排磁贴位置与卡片等高关系（Playwright 断言 `cpu.y === topbar.h`）。
