@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（`initial`）—— 按 knowledge-base 单项目规范 v3.0.0（repo-kit 2.10.0，monorepo profile）整理四件套、机器层与 CI
+> 📌 **文档基线**：2026-12-26（提交 `4f817ef`）—— 按 knowledge-base 单项目规范 v3.0.0（repo-kit 2.10.0，monorepo profile）整理四件套、机器层与 CI
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
