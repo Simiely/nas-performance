@@ -1467,17 +1467,32 @@ body.sheet-open { overflow: hidden; }
 .more-tile-arrow { margin-top: -3px; }
 .more-tile-summary {
   margin-top: 4px;
-  font-size: 13px;
-  line-height: 1.45;
-  font-weight: 600;
-  color: var(--label);
-  white-space: pre-line;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
   font-variant-numeric: tabular-nums;
+}
+.more-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.more-count-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--secondary);
+  white-space: nowrap;
+}
+.more-count-value {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--label);
+  white-space: nowrap;
 }
 .more-tile .more-tile-hint {
   margin-top: auto;
@@ -1699,7 +1714,9 @@ body.sheet-open { overflow: hidden; }
 
   /* 已部署工具卡片与弹窗 */
   .status-grid .more-tile { padding: 13px 13px 12px; }
-  .more-tile-summary { font-size: 12.5px; }
+  .more-tile-summary { gap: 6px; }
+  .more-count-label { font-size: 11px; }
+  .more-count-value { font-size: 32px; }
   .more-tile .more-tile-hint { font-size: 11.5px; }
   .more-sheet-body { padding: 2px 16px 16px; }
   .subcard { padding: 12px 13px; }
@@ -1758,7 +1775,8 @@ body.sheet-open { overflow: hidden; }
   .trend-stats b { font-size: 12.5px; }
   .chart-foot { font-size: 11px; }
   .status-grid .more-tile { padding: 12px 11px 11px; }
-  .more-tile-summary { font-size: 12px; }
+  .more-tile-summary { gap: 5px; margin-top: 3px; }
+  .more-count-value { font-size: 30px; }
   .more-sheet-body { padding: 2px 13px 13px; }
   .subcard { padding: 11px 12px; }
 }

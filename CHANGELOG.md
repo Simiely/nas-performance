@@ -1,3 +1,11 @@
+## v1.8.2 — 2026-12-26
+
+### 已部署工具卡片分为静态 / 服务两列大号数字
+
+- **单格卡片内分类计数**：「已部署工具」卡片保持一个方块，摘要改为「静态 / 服务」两列大号数字：`type === "static"`（或状态 `static`）计入静态，`type === "app"` 计入服务，`link` 外部链接不计入；桌面 34px、≤720px 32px、≤380px 30px，工具列表不可用时两列显示 `--`，无障碍文案为「工具列表不可用」。
+- **纯函数视图模型 + 单测**：新增 `public/js/views/more-view.js`（`classifyTools()` / `toolsCountLabel()`）与 `test/more-view.test.mjs`，覆盖混合分类、仅服务、外部链接排除、不可用兜底与摘要文案；`renderToolsCard()` 用 `setText`/`setAttr` 更新计数与 `aria-label`，不再重写 `#moreSummary` 子节点。
+- **版本与文档**：版本号 1.8.2；同步 README / AGENTS / schema 模板 / DEVELOPMENT / docs/architecture；`npm run check` 50 files OK，`npm test` 18/18 通过；Playwright 320/360/390/768/1024/1440 无溢出/裁剪/小触控目标，数字列无截断，卡片与温度卡等高。
+
 ## v1.8.1 — 2026-12-26
 
 ### 底部「已部署工具」卡片与弹窗精简

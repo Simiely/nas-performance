@@ -208,3 +208,13 @@ nas-performance/
 - 根因：`updateMoreSummary()` 同时拼接 `state.storageSummary` 与 `state.toolSummary`；`index.html` 的 `#moreSheet` 固定包含 `.env-card` 与 `.tools-card` 两栏，`render.js` 每轮调用 `renderMoreInfo()` 填充重复指标。
 - 解决：卡片与弹窗标题改为「已部署工具」，卡片摘要只显示 `工具 x/y`（工具数据不可用时显示「工具列表不可用」）；`#moreSheet` 删除 `.env-card` 及 `/api/metrics` 重复字段渲染，只保留单张全宽 `.tools-card`，`.more-sheet` 最大宽收紧到 560px；删除 `renderMoreInfo()`、`views/disks.js` 对 `state.storageSummary` / `updateMoreSummary()` 的耦合，以及 `.more-grid` / `.kv` 等未使用样式。
 - 预防：同一指标只在主页面出现一次；弹窗只承载该入口独有的信息。新增底部弹窗内容前先确认主页面是否已有同源展示，避免重复拼接摘要与渲染重复字段。
+
+
+### 问题：已部署工具卡片需要区分静态工具与带服务工具
+
+**TL;DR**：把「已部署工具」单格卡片的摘要改为同一方块内「静态 / 服务」两列大号数字，分别统计 Tools Center `type:static` 与 `type:app` 工具数量；`link` 外部链接不计入，工具列表不可用时显示 `--`。
+
+- 问题：卡片原来只显示 `工具 x/y`（在线/总数），无法一眼看出已部署工具里有多少是静态页面、多少是带服务进程的工具，两类工具混合计数不够直观。
+- 根因：`renderToolsCard()` 只取 `tools.total/online`，没有消费 `tools.items[].type`；摘要区域是单行文本容器，无法承载两列指标。
+- 解决：新增纯函数模块 `views/more-view.js`：`classifyTools()` 将 `type === "static"`（或 `status === "static"`）计为静态、`type === "app"` 计为服务、`link` 不计入；`toolsCountLabel()` 生成 `静态 N · 服务 M` 无障碍文案。`#moreSummary` 改为两列 `.more-count`（标签 11–11.5px，数字桌面 34px / ≤720px 32px / ≤380px 30px），`renderToolsCard()` 只更新 `#moreStaticCount` / `#moreServiceCount` 与 `aria-label`，保留单格卡片尺寸与状态区等高。
+- 预防：卡片摘要中新增分类统计必须与 Tools Center 原始 `type` 口径一致并补纯函数单测（`test/more-view.test.mjs`）；布局修改需回归 320/360/390/768/1024/1440 无溢出、数字不截断、卡片与温度卡等高。

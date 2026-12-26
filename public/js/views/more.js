@@ -1,12 +1,16 @@
-import { $ } from "../dom.js";
+import { $, setAttr, setText } from "../dom.js";
 import { state } from "../store.js";
 import { esc, num } from "../format.js";
 import { syncSheetBodyLock } from "../dialogs.js";
+import { classifyTools, toolsCountLabel } from "./more-view.js";
 
     // 04 Docker health: 全部 Docker 容器（经只读 socket 代理）
   export function renderToolsCard(tools) {
     const items = Array.isArray(tools.items) ? tools.items : [];
     const toolsAvailable = tools.available !== false;
+    const { staticCount, serviceCount } = classifyTools(tools);
+    setText($("moreStaticCount"), staticCount ?? "--");
+    setText($("moreServiceCount"), serviceCount ?? "--");
     let toolsOnline = null;
     let toolsTotal = null;
     if (toolsAvailable) {
@@ -27,18 +31,16 @@ import { syncSheetBodyLock } from "../dialogs.js";
       state.toolsSignature = toolsSig;
       renderTools(tools, items);
     }
-    state.toolSummary = toolsAvailable && toolsTotal !== null ? `工具 ${toolsOnline}/${toolsTotal}` : "工具列表不可用";
+    state.toolSummary = toolsCountLabel(staticCount, serviceCount);
     updateMoreSummary();
   }
 
   export function updateMoreSummary() {
+    const text = state.toolSummary || "工具列表不可用";
     const el = $("moreSummary");
-    if (!el) return;
-    const text = state.toolSummary || "工具 --/--";
-    el.textContent = text;
-    el.title = text;
+    if (el && el.title !== text) el.title = text;
     const tile = $("moreTile");
-    if (tile) tile.setAttribute("aria-label", `已部署工具：${text}，点击查看`);
+    if (tile) setAttr(tile, "aria-label", `已部署工具：${text}，点击查看`);
   }
 
   export function renderTools(tools, items) {
