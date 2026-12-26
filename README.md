@@ -10,7 +10,7 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 | 平台端口 | **8100** |
 | 健康检查 | `/health` |
 | 访问地址 | `http://<平台地址>:2626/tool/nas-performance/` |
-| 声明文件 | `manifest.json`（V2，`runtime: node` + `entry: server.mjs`） |
+| 声明文件 | `manifest.json`（V2，`runtime: node` + `entry: server.mjs`；`ai.read` 声明 `metrics` / `storage` 只读数据源） |
 
 > ⚠️ **端口由 [tools-center](https://github.com/Simiely/tools-center) 统一分配**，
 > 登记表见 [`docs/ports.md`](https://github.com/Simiely/tools-center/blob/main/docs/ports.md)。
@@ -30,6 +30,7 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 - **Docker 全容器弹层**：点击 Docker 健康磁贴打开居中的 Docker 容器弹窗（移动端与桌面统一居中 dialog），经只读 Docker socket proxy 读取全部容器，展示状态/健康、CPU 整机占比、内存占用与上限；使用 `one-shot=1` + 并发 + 快照差值避免默认 stats 双采样超时。工具栏用分段控件按**异常优先 / CPU / 内存 / 名称**排序（`localStorage` 记忆；窄屏 ≤380px 四段等宽占满一行，「已隐藏 N」换到下一行右侧），并支持隐藏单个容器（持久化到 `/app/data/hidden-containers.json`）；行尾眼睛按钮平时隐藏，**触屏长按容器行约 0.46 秒**（桌面悬停/键盘聚焦）才展开，点击外部收起；「已隐藏 N」可展开恢复单个或全部，隐藏仅过滤列表展示，并让被隐藏容器不再触发黄色状态胶囊与「值得注意」提醒；运行数/总数与磁贴副文案「N 未运行」仍按全部容器统计。点击遮罩、关闭按钮或 Esc 关闭弹层，弹层内排序/隐藏/恢复不触发关闭，容器多时列表区域独立滚动；弹窗底部不再有灰色「UI 补充信息」口径说明（口径只在展开隐藏列表时以提示文案出现）。
 - **按需采样**：页面未打开、已关闭或处于后台时前端不请求 `/api/metrics`；后端无后台定时采样，只有收到 `/api/metrics` 请求时才采集。
 - **已部署工具卡片 + 弹窗**：单格「已部署工具」卡片与状态卡片同尺寸（桌面与网络/硬盘/温度同宽同高、位于下一行左侧；≤720px 与温度卡并排同尺寸），以「静态 / 服务」两列大号数字分别显示 Tools Center `static` 工具数与 `app` 带服务工具数（`link` 外部链接不计入；不可用时两列显示 `--`）；点击打开居中弹窗只展示 Tools Center 已部署的工具入口（最多 560px 宽，内容超出弹窗内部滚动），支持遮罩/关闭按钮/Esc 关闭与焦点回退；硬盘与主机运行环境只在各自卡片展示，不在此重复。
+- **AI 只读数据源**：`manifest.json` 的 `ai.read` 声明 `metrics`（`/api/metrics`，json）与 `storage`（`/api/storage`，json）；Tools Center 通过 `list_tools.dataSources` 发现后用 `read_tool_data` 或 MCP 资源 `tc://tools/nas-performance/data/metrics` / `.../storage` 只读读取，不新增接口、不改变现有页面响应。
 
 ## 代码结构（零依赖模块化单体）
 

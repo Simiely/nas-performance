@@ -1,3 +1,11 @@
+## v1.8.5 — 2026-12-26
+
+### AI 只读数据源声明（manifest.ai）
+
+- `manifest.json` 新增 `ai: { version: 1, read: [...] }`：声明 `metrics`（`/api/metrics`，json，系统实时指标）与 `storage`（`/api/storage`，json，外挂硬盘容量）两个只读数据源，供 Tools Center 的 `list_tools.dataSources` / `read_tool_data` 与 MCP `tc://tools/nas-performance/data/<source>` 读取。
+- 不新增任何业务接口、不改变现有响应结构与页面行为；平台只读执行器固定 GET `127.0.0.1:<端口>`，禁重定向、5 秒超时、512KB 上限、不转发令牌。
+- README 补充 AI 只读数据源说明；`npm run check` / `npm test` 回归通过。
+
 ## v1.8.4 — 2026-12-26
 
 ### Docker 弹层去掉底部灰色说明、排序改为分段控件

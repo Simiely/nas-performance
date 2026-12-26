@@ -9,6 +9,25 @@
   "port": 8100,
   "_portNote": "端口 8100 由 tools-center 统一分配，改动前查 tools-center/docs/ports.md 登记表；改端口必须同步登记表、manifest 与 README/AGENTS",
   "health": "/health",
+  "ai": {
+    "version": 1,
+    "read": [
+      {
+        "id": "metrics",
+        "title": "系统实时指标",
+        "description": "CPU、内存、网络、温度、Docker 健康度与已部署 Tools Center 工具状态",
+        "path": "/api/metrics",
+        "format": "json"
+      },
+      {
+        "id": "storage",
+        "title": "外挂硬盘容量",
+        "description": "各外挂硬盘挂载点、容量、已用/可用空间与健康状态",
+        "path": "/api/storage",
+        "format": "json"
+      }
+    ]
+  },
   "dataFiles": [
     "data/**"
   ]
