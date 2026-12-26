@@ -229,6 +229,8 @@
     const badge = $("noticeBadge");
     const restoreBtn = $("noticeRestoreBtn");
     const launchBtn = $("noticeBtn");
+    const mobileBtn = $("noticeBtnMobile");
+    const mobileBadge = $("noticeBadgeMobile");
     if (!listEl || !badge || !restoreBtn || !launchBtn) return;
     const items = Array.isArray(rawNotices) ? rawNotices : [];
     const ignored = Math.max(0, num(rawIgnoredCount) ?? 0);
@@ -243,13 +245,16 @@
     const sorted = items.slice().sort((a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9));
     const topSeverity = sorted.length ? (sorted[0].severity || "info") : "";
 
-    launchBtn.classList.toggle("is-clear", sorted.length === 0);
-    launchBtn.classList.toggle("is-info", topSeverity === "info");
-    launchBtn.classList.toggle("is-warning", topSeverity === "warning");
-    launchBtn.classList.toggle("is-critical", topSeverity === "critical");
-    launchBtn.setAttribute("aria-label", sorted.length
+    const noticeLabel = sorted.length
       ? `值得注意：${sorted.length} 条提醒，查看详情`
-      : "值得注意：当前全部正常，查看详情");
+      : "值得注意：当前全部正常，查看详情";
+    for (const btn of [launchBtn, mobileBtn].filter(Boolean)) {
+      btn.classList.toggle("is-clear", sorted.length === 0);
+      btn.classList.toggle("is-info", topSeverity === "info");
+      btn.classList.toggle("is-warning", topSeverity === "warning");
+      btn.classList.toggle("is-critical", topSeverity === "critical");
+      btn.setAttribute("aria-label", noticeLabel);
+    }
     $("noticeBtnSub").textContent = sorted.length ? `${sorted.length} 条提醒 · 点击查看详情` : "当前全部正常";
     $("noticeSheetSub").textContent = sorted.length ? `${sorted.length} 条待查看` : "当前全部正常";
     $("noticeIgnoredNote").textContent = ignored > 0 ? `已忽略 ${ignored} 条` : "暂无忽略记录";
@@ -257,9 +262,15 @@
     restoreBtn.hidden = ignored <= 0;
     restoreBtn.disabled = false;
     restoreBtn.textContent = ignored > 0 ? `恢复已忽略 ${ignored}` : "恢复已忽略";
+    const badgeClass = "notice-badge" + (topSeverity === "critical" ? " critical" : topSeverity === "warning" ? " warning" : "");
     badge.hidden = sorted.length === 0;
     badge.textContent = String(sorted.length);
-    badge.className = "notice-badge" + (topSeverity === "critical" ? " critical" : topSeverity === "warning" ? " warning" : "");
+    badge.className = badgeClass;
+    if (mobileBadge) {
+      mobileBadge.hidden = sorted.length === 0;
+      mobileBadge.textContent = String(sorted.length);
+      mobileBadge.className = badgeClass + " mobile-badge";
+    }
 
     if (!sorted.length) {
       const empty = document.createElement("div");
@@ -310,7 +321,10 @@
     if (!sheet || !sheet.hidden) return;
     state.noticeFocus = document.activeElement;
     sheet.hidden = false;
-    $("noticeBtn").setAttribute("aria-expanded", "true");
+    for (const id of ["noticeBtn", "noticeBtnMobile"]) {
+      const btn = $(id);
+      if (btn) btn.setAttribute("aria-expanded", "true");
+    }
     document.body.classList.add("sheet-open");
     requestAnimationFrame(() => {
       const closeBtn = $("noticeCloseBtn");
@@ -321,7 +335,10 @@
     const sheet = $("noticeSheet");
     if (!sheet || sheet.hidden) return;
     sheet.hidden = true;
-    $("noticeBtn").setAttribute("aria-expanded", "false");
+    for (const id of ["noticeBtn", "noticeBtnMobile"]) {
+      const btn = $(id);
+      if (btn) btn.setAttribute("aria-expanded", "false");
+    }
     document.body.classList.remove("sheet-open");
     const prev = state.noticeFocus;
     state.noticeFocus = null;
@@ -599,7 +616,7 @@
       <div class="hidden-rows">
         ${names.map((name) => `<div class="hidden-row"><span class="hidden-name" title="${esc(name)}">${esc(name)}</span><button class="unhide-btn" type="button" data-unhide-container="${esc(name)}" aria-label="显示容器 ${esc(name)}">显示</button></div>`).join("")}
       </div>
-      <p class="hidden-hint">隐藏只影响容器列表，不改变 Docker 健康统计与提醒。</p>`;
+      <p class="hidden-hint">隐藏后不再计入异常高亮与提醒；总数与未运行计数仍按全部容器统计。</p>`;
     return names;
   }
 
@@ -641,20 +658,24 @@
       listEl.innerHTML = `<div class="empty">暂无 Docker 容器</div>`;
       return;
     }
-    const unhealthy = num(docker.unhealthy) ?? items.filter((c) => c.state === "running" && c.health === "unhealthy").length;
-    const pending = num(docker.pending) ?? items.filter((c) => c.state === "running" && c.health === "starting").length;
-    const stopped = num(docker.stopped) ?? Math.max(0, (total ?? items.length) - (running ?? 0));
+    const visibleItems = dockerSortItems(items.filter((c) => !hiddenSet.has(c.name)));
+    // 状态胶囊只按未隐藏容器判定；副文案保留全部容器口径，隐藏的未运行容器不再黄字高亮
+    const unhealthy = visibleItems.filter((c) => c.state === "running" && c.health === "unhealthy").length;
+    const pending = visibleItems.filter((c) => c.state === "running" && c.health === "starting").length;
+    const stopped = visibleItems.filter((c) => c.state !== "running").length;
+    const rawPending = num(docker.pending) ?? items.filter((c) => c.state === "running" && c.health === "starting").length;
+    const rawStopped = num(docker.stopped) ?? Math.max(0, (total ?? items.length) - (running ?? 0));
     if (unhealthy > 0) setState("dockerState", `${unhealthy} 异常`, "bad");
     else if (pending > 0) setState("dockerState", `${pending} 检测中`, "warn");
     else if (stopped > 0) setState("dockerState", `${stopped} 未运行`, "warn");
     else setState("dockerState", "健康", "");
     const subParts = [];
-    if (stopped > 0) subParts.push(`${stopped} 未运行`);
-    if (pending > 0) subParts.push(`${pending} 检测中`);
+    if (rawStopped > 0) subParts.push(`${rawStopped} 未运行`);
+    if (rawPending > 0) subParts.push(`${rawPending} 检测中`);
     if (!subParts.length) subParts.push(unhealthy > 0 ? "其余运行中" : "全部正常");
     $("dockerSub").textContent = subParts.join(" · ");
     $("dockerSub").title = `全部 Docker 容器 ${total ?? items.length} 个，运行中 ${running ?? 0} 个`;
-    const missingStats = items.filter((c) => c.state === "running" && !c.statsAvailable).length;
+    const missingStats = visibleItems.filter((c) => c.state === "running" && !c.statsAvailable).length;
     const hiddenSuffix = hiddenNames.length ? ` · 已隐藏 ${hiddenNames.length} 个` : "";
     $("dockerNote").textContent = (missingStats > 0
       ? `经只读代理读取；${missingStats} 个运行中容器性能暂不可用`
@@ -667,7 +688,6 @@
     const activeHide = activeEl && activeEl.classList && activeEl.classList.contains("row-hide-btn")
       ? activeEl.dataset.hideContainer || ""
       : "";
-    const visibleItems = dockerSortItems(items.filter((c) => !hiddenSet.has(c.name)));
     if (!visibleItems.length) {
       listEl.innerHTML = `<div class="empty docker-empty"><b>全部容器已隐藏</b><span>点击上方「已隐藏 ${hiddenNames.length}」可重新显示</span></div>`;
       return;
@@ -1022,8 +1042,10 @@
       resizeTimer = setTimeout(drawChart, 100);
     });
 
-    // 值得注意：顶部按钮 → 弹层
+    // 值得注意：桌面顶部按钮 / 移动端顶部栏图标 → 同一弹层
     $("noticeBtn").addEventListener("click", openNoticeSheet);
+    const noticeBtnMobile = $("noticeBtnMobile");
+    if (noticeBtnMobile) noticeBtnMobile.addEventListener("click", openNoticeSheet);
     $("noticeCloseBtn").addEventListener("click", closeNoticeSheet);
     $("noticeSheet").addEventListener("click", (ev) => {
       if (ev.target === ev.currentTarget) closeNoticeSheet();

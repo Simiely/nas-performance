@@ -27,7 +27,7 @@ nas-performance/
 2. `server.mjs` 在收到请求时按需采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
 3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
-5. 提醒列表由 `server.mjs` 根据指标汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 持久化到 `DATA_DIR/hidden-containers.json`，仅影响页面列表展示，不影响 Docker 健康统计与提醒；排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
+5. 提醒列表由 `server.mjs` 根据指标汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 持久化到 `DATA_DIR/hidden-containers.json`：前端过滤列表并用未隐藏容器判定状态胶囊高亮，服务端 `buildNotices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 原始计数与卡片副文案「N 未运行」仍按全部容器统计。排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
 
 完整部署 compose、后端路由、返回结构、前端结构与验收细则见 [`docs/architecture.md`](docs/architecture.md)。文档校验与新页流程见 [`docs/usage.md`](docs/usage.md)，导航见 [`docs/index.md`](docs/index.md)。
 
@@ -71,12 +71,30 @@ nas-performance/
 
 ### 问题：Docker 容器太多/太吵，需要隐藏与排序；硬盘信息该显示什么
 
-**TL;DR**：容器隐藏是界面偏好而非监控口径，持久化到 `DATA_DIR/hidden-containers.json` 且不影响健康统计/提醒；排序是纯前端偏好存 `localStorage`；外挂硬盘只展示宿主机 `/mnt/usb*` 挂载点是否加载成功与容量，不伪造 SMART，也不展示容器 `/app/tools`、`/app/data` 目录。
+**TL;DR**：容器隐藏是提醒偏好：持久化到 `DATA_DIR/hidden-containers.json`，隐藏后不再触发状态高亮与提醒，但 `docker.total/running/stopped` 等原始计数仍按全部容器统计；排序是纯前端偏好存 `localStorage`；外挂硬盘只展示宿主机 `/mnt/usb*` 挂载点是否加载成功与容量，不伪造 SMART，也不展示容器 `/app/tools`、`/app/data` 目录。
 
 - 问题：全部 Docker 容器常驻时列表过长，重要容器被淹没；容器隐藏若影响健康统计会让总览数字失真；容器内无法读取物理硬盘 SMART，用户只需要知道硬盘挂载有没有正确加载。
 - 根因：界面展示偏好与监控口径没有分层；Docker 只读代理可拿到容器状态但拿不到宿主机物理盘设备；`fs.statfsSync` 只能证明挂载点可读及容量。
-- 解决：Docker 列表提供「异常优先 / CPU 占用 / 内存占用 / 名称」排序；每行提供 44px 眼睛按钮隐藏容器，`POST /api/docker/hide|unhide` 原子写入 `hidden-containers.json`（名称校验 `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`，最多 200 个），「已隐藏 N」展开可恢复单个或 `all:true` 全部；隐藏仅过滤列表，`docker.total/running/unhealthy` 与提醒仍按全部容器统计。外挂硬盘卡依据 `storage[].ok` 显示「健康/部分异常/加载失败」，失败时生成 `storage:unavailable:<key>`；SMART 保持「需宿主权限」说明。
-- 预防：不要把隐藏列表用于告警屏蔽（忽略提醒才是持久化静音路径）；新增写接口必须限制 body 校验、原子写与数量上限；不要用 `statfs.ok` 推断物理盘健康。
+- 解决：Docker 列表提供「异常优先 / CPU 占用 / 内存占用 / 名称」排序；每行提供 44px 眼睛按钮隐藏容器，`POST /api/docker/hide|unhide` 原子写入 `hidden-containers.json`（名称校验 `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`，最多 200 个），「已隐藏 N」展开可恢复单个或 `all:true` 全部；隐藏仅过滤列表并让隐藏容器退出状态胶囊高亮与提醒，`docker.total/running/stopped` 原始计数保留。外挂硬盘卡依据 `storage[].ok` 显示「健康/部分异常/加载失败」，失败时生成 `storage:unavailable:<key>`；SMART 保持「需宿主权限」说明。
+- 预防：隐藏列表同时承担「不再黄色高亮 + 跳过提醒」的界面静音语义，但不要据此改动 `docker.total/running/stopped` 原始统计；新增 Docker 提醒时必须在 `buildNotices` 统一过滤隐藏容器；新增写接口必须限制 body 校验、原子写与数量上限；不要用 `statfs.ok` 推断物理盘健康。
+
+### 问题：手机首屏顶部空间浪费大；外挂硬盘卡被温度卡隔开
+
+**TL;DR**：移动端把「值得注意」整行卡片收进 44px 顶部栏图标按钮、导航栏压到 44px；外挂硬盘卡纳入 `.status-grid`，移动端顺序改为网络 → 外挂硬盘 → 温度，桌面保持网络/温度并排、硬盘整行在下。
+
+- 问题：手机上顶部导航栏 + 全宽「值得注意」卡片占据约 123px，首屏内容被推低；外挂硬盘卡位于网络与温度同一行之后，在移动端被温度卡隔开，不满足「网络速度下面就是硬盘健康」。
+- 根因：桌面端整行提醒按钮与响应式布局直接沿用到窄屏；网络与温度被包在独立 `.status-grid`，硬盘卡无法插入二者之间。
+- 解决：新增移动端专用 `#noticeBtnMobile`（顶部栏铃铛 + 数量徽标，共用 `openNoticeSheet` / `renderNotices`），≤720px 隐藏 `.notice-launcher`、导航栏 44px + 8px 下边距；硬盘卡移入 `.status-grid` 并用 `grid-template-areas` 在桌面排 `"net temp" / "disk disk"`、≤900px 排 `"net" "disk" "temp"`；≤340px 隐藏品牌文字容纳三个图标按钮。
+- 预防：新增顶部操作必须同时校验 320/360/390 宽度不溢出与三枚 44pt 按钮；移动端顺序变化要用 Playwright 断言元素 bounding box 顺序，不只看 DOM。
+
+### 问题：隐藏了未运行容器，Docker 健康仍黄色提示「N 未运行」
+
+**TL;DR**：隐藏应同时停止高亮与提醒，但保留非高亮统计口径：前端状态胶囊只按未隐藏容器判定，服务端提醒跳过隐藏容器，运行数/总数与副文案「N 未运行」仍按全部容器统计。
+
+- 问题：用户隐藏了两个已停止容器后，Docker 健康胶囊仍黄色显示「2 未运行」，「值得注意」仍会生成这两条停止提醒；同时用户希望保留卡片下方不凸显的「2 未运行」计数。
+- 根因：隐藏列表此前只在渲染列表时过滤，状态胶囊直接使用服务端全量 `docker.unhealthy/pending/stopped`，`buildNotices()` 也直接遍历全部容器。
+- 解决：`renderDocker()` 先过滤 `hiddenSet` 得到 `visibleItems`，仅用未隐藏容器计算胶囊异常/检测中/未运行；副文案继续使用服务端原始 `rawStopped/rawPending`。`getMetrics()` 把 `hiddenContainers` 传入 `buildNotices()`，遍历容器时跳过隐藏项；`docker.total/running/stopped` 原始字段保持不变。
+- 预防：区分「原始统计口径」与「提醒/高亮口径」；新增 Docker 提醒时必须在 `buildNotices()` 统一过滤隐藏容器；不要把隐藏逻辑散落在各渲染分支。
 
 ### 问题：隐藏按钮一直显示太吵；硬盘卡看不到每个挂载点占用了多少；硬盘容量不需要实时刷新
 

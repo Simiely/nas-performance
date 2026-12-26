@@ -648,8 +648,9 @@ function writeHiddenContainerNames(names) {
   fs.renameSync(tmp, HIDDEN_CONTAINERS_PATH);
   return clean;
 }
-function buildNotices({ cpu, memory, storage, network, thermal, tools, docker }) {
+function buildNotices({ cpu, memory, storage, network, thermal, tools, docker, hiddenContainers = [] }) {
   const list = [];
+  const hiddenSet = new Set(Array.isArray(hiddenContainers) ? hiddenContainers : []);
   const seen = new Set();
   const add = (notice) => {
     if (!notice || !notice.id || seen.has(notice.id)) return;
@@ -668,6 +669,7 @@ function buildNotices({ cpu, memory, storage, network, thermal, tools, docker })
   const statsFailed = [];
   for (const c of containers) {
     const name = String(c.name || c.id || "未知容器");
+    if (hiddenSet.has(name)) continue;
     if (c.state === "running") {
       if (c.health === "unhealthy") {
         add({
@@ -814,7 +816,7 @@ async function getMetrics() {
     const ignoredIds = readIgnoredNoticeIds();
     const ignoredSet = new Set(ignoredIds);
     const hiddenContainers = readHiddenContainerNames();
-    const allNotices = buildNotices({ cpu, memory, storage, network, thermal, tools, docker });
+    const allNotices = buildNotices({ cpu, memory, storage, network, thermal, tools, docker, hiddenContainers });
     const notices = allNotices.filter((n) => !ignoredSet.has(n.id));
     const data = {
       ok: true,

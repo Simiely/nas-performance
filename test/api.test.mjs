@@ -15,10 +15,10 @@ const SOCK = process.platform === "win32"
   ? `\\\\.\\pipe\\nas-performance-test-${process.pid}`
   : path.join(os.tmpdir(), `nas-performance-test-${process.pid}.sock`);
 
-async function waitHealth() {
+async function waitHealth(base = BASE) {
   for (let i = 0; i < 50; i++) {
     try {
-      const r = await fetch(`${BASE}/health`);
+      const r = await fetch(`${base}/health`);
       if (r.ok) return;
     } catch {}
     await new Promise((r) => setTimeout(r, 120));
@@ -207,6 +207,85 @@ test("metrics, WAN sidecar, host external disks, notices ignore/restore and hidd
   } finally {
     child.kill();
     await new Promise((resolve) => mock.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("hidden containers are excluded from Docker notices while raw Docker counts stay unchanged", async () => {
+  const proxy = http.createServer((req, res) => {
+    const u = req.url || "";
+    let payload;
+    if (u.startsWith("/containers/json")) {
+      payload = [
+        { Id: "111111111111aaaa", Names: ["/app"], Image: "app:latest", State: "running", Status: "Up 2 hours (healthy)" },
+        { Id: "222222222222bbbb", Names: ["/stopped-a"], Image: "redis:7", State: "exited", Status: "Exited (0) 2 hours ago" },
+        { Id: "333333333333cccc", Names: ["/stopped-b"], Image: "nginx:1.27", State: "exited", Status: "Exited (1) 3 hours ago" },
+      ];
+    } else if (u.includes("/stats")) {
+      payload = {};
+    } else {
+      res.writeHead(404, { "content-type": "application/json" });
+      res.end("{}");
+      return;
+    }
+    const body = JSON.stringify(payload);
+    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+    res.end(body);
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  const proxyPort = proxy.address().port;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "nas-perf-hidden-"));
+  const port = 8197;
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [path.join(ROOT, "server.mjs"), String(port)], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATA_DIR: dataDir,
+      HOST_NET_SOCKET: path.join(dataDir, "missing-host.sock"),
+      DOCKER_PROXY_URL: `http://127.0.0.1:${proxyPort}`,
+      TC_API_URL: "http://127.0.0.1:9/api/tools",
+      TC_VERSION_URL: "http://127.0.0.1:9/api/version",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stderr.on("data", (d) => process.stderr.write("[child-hidden] " + d));
+  const getMetrics = async () => (await fetch(`${base}/api/metrics`)).json();
+  const post = async (p, body) => {
+    const r = await fetch(base + p, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    return { status: r.status, data: await r.json() };
+  };
+  try {
+    await waitHealth(base);
+    const m1 = await getMetrics();
+    assert.equal(m1.docker.available, true);
+    assert.equal(m1.docker.total, 3);
+    assert.equal(m1.docker.running, 1);
+    assert.equal(m1.docker.stopped, 2);
+    assert.equal(m1.notices.some((n) => n.id === "docker:stopped:stopped-a"), true);
+    assert.equal(m1.notices.some((n) => n.id === "docker:stopped:stopped-b"), true);
+
+    assert.equal((await post("/api/docker/hide", { name: "stopped-a" })).status, 200);
+    assert.equal((await post("/api/docker/hide", { name: "stopped-b" })).status, 200);
+    const m2 = await getMetrics();
+    assert.deepEqual(m2.hiddenContainers, ["stopped-a", "stopped-b"]);
+    assert.equal(m2.docker.total, 3);
+    assert.equal(m2.docker.running, 1);
+    assert.equal(m2.docker.stopped, 2);
+    assert.equal(m2.notices.some((n) => n.id.startsWith("docker:stopped:")), false);
+
+    assert.equal((await post("/api/docker/unhide", { all: true })).status, 200);
+    const m3 = await getMetrics();
+    assert.equal(m3.notices.some((n) => n.id === "docker:stopped:stopped-a"), true);
+    assert.equal(m3.notices.some((n) => n.id === "docker:stopped:stopped-b"), true);
+  } finally {
+    child.kill();
+    await new Promise((resolve) => proxy.close(resolve));
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

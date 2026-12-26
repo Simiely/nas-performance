@@ -452,14 +452,19 @@ a { -webkit-tap-highlight-color: transparent; }
 .status-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-areas:
+    "net temp"
+    "disk disk";
   gap: 14px;
   margin-bottom: 14px;
   align-items: stretch;
 }
 .net-panel {
+  grid-area: net;
   margin-bottom: 0;
   padding: 16px 18px 15px;
 }
+.temp-panel { grid-area: temp; }
 .net-panel .panel-head { margin-bottom: 10px; }
 .net-grid {
   display: grid;
@@ -601,7 +606,8 @@ a { -webkit-tap-highlight-color: transparent; }
 
 /* ---------- disk mounts (healthy + per-mount usage) ---------- */
 .disk-panel {
-  margin-bottom: 14px;
+  grid-area: disk;
+  margin-bottom: 0;
   padding: 14px 18px 15px;
 }
 .disk-head {
@@ -1127,6 +1133,12 @@ a.tool-row:active { opacity: 0.6; transform: scale(0.995); }
 .chart-window { flex: 0 0 auto; }
 
 /* ---------- notable notices (top button + sheet) ---------- */
+.notice-mobile-btn { display: none; }
+.notice-mobile-btn.is-clear { color: var(--green); }
+.notice-mobile-btn.is-info { color: var(--blue); }
+.notice-mobile-btn.is-warning { color: var(--orange); }
+.notice-mobile-btn.is-critical { color: var(--red); }
+
 .notice-launcher {
   display: flex;
   align-items: center;
@@ -1533,7 +1545,7 @@ details[open] .more-arrow {
 
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
-  .status-grid { grid-template-columns: 1fr; gap: 12px; }
+  .status-grid { grid-template-columns: 1fr; grid-template-areas: "net" "disk" "temp"; gap: 12px; }
   .main-grid { grid-template-columns: 1fr; gap: 12px; }
   .chart-wrap { height: 168px; }
 }
@@ -1545,12 +1557,12 @@ details[open] .more-arrow {
 
   /* single-line navigation bar with 44pt controls */
   .topbar {
-    height: calc(48px + env(safe-area-inset-top));
-    margin: 0 0 12px;
+    height: calc(44px + env(safe-area-inset-top));
+    margin: 0 0 8px;
     padding-top: env(safe-area-inset-top);
   }
   .topbar-inner {
-    height: 48px;
+    height: 44px;
     gap: 8px;
     padding: 0 16px;
   }
@@ -1607,11 +1619,19 @@ details[open] .more-arrow {
   .temp-panel .sensor-list { gap: 5px; font-size: 11px; }
   .temp-panel .sensor { padding: 3px 7px; }
 
-  /* 值得注意（顶部按钮 + 底部弹层） */
-  .notice-launcher { margin-bottom: 11px; min-height: 52px; padding: 9px 12px; gap: 10px; border-radius: 16px; }
-  .notice-launcher-icon { width: 32px; height: 32px; border-radius: 10px; }
-  .notice-launcher-title { font-size: 13.5px; }
-  .notice-launcher-sub { font-size: 11.5px; }
+  /* 值得注意：移动端收进顶部栏图标按钮，避免整行卡片占用首屏 */
+  .notice-launcher { display: none; }
+  .notice-mobile-btn { display: grid; position: relative; }
+  .notice-mobile-btn .mobile-badge {
+    position: absolute;
+    top: 1px;
+    right: 0;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .notice-mobile-btn .mobile-badge[hidden] { display: none; }
   .notice-item { gap: 8px; padding: 9px 0; }
   .notice-ignore { min-width: 52px; padding: 0 10px; }
   .sheet-backdrop { align-items: flex-end; padding: 0; }
@@ -1631,7 +1651,7 @@ details[open] .more-arrow {
   .sheet-foot .notice-restore { padding: 0 8px; font-size: 12px; }
 
   /* 硬盘挂载 */
-  .disk-panel { margin-bottom: 11px; padding: 12px 15px 13px; }
+  .disk-panel { margin-bottom: 0; padding: 12px 15px 13px; }
   .disk-icon { width: 30px; height: 30px; border-radius: 9px; }
   .disk-mounts { grid-template-columns: 1fr; gap: 10px; margin-top: 9px; }
   .disk-mount-name { font-size: 13px; }
@@ -1720,6 +1740,9 @@ details[open] .more-arrow {
 }
 
 @media (max-width: 340px) {
+  .brand-text { display: none; }
+  .brand { gap: 0; }
+  .top-actions { gap: 4px; }
   .state::before { display: none; }
   .state { padding: 3px 6px; }
   .uptime-value { font-size: clamp(29px, 10.2vw, 34px); gap: 1px; }
