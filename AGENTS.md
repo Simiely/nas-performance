@@ -20,8 +20,9 @@
 - **按需采样**：后端不得添加后台定时器；只有 `/api/metrics` 被调用时才读取 `/proc`、statfs、Docker、WAN socket。前端页面不可见/暂停时必须停止轮询（`visibilitychange` / `pagehide` / `pageshow`）。
 - **「值得注意」提醒 ID 必须稳定**（如 `docker:unhealthy:<name>`、`docker:stopped:<name>`、`wan:unavailable`、`storage:unavailable:<key>`）；忽略列表持久化到 `DATA_DIR/ignored-notices.json`（最多 200 条，只接受 `[A-Za-z0-9_.:-]{1,160}`），不要在内存里做唯一状态。
 - **容器隐藏 ≠ 监控口径**：`DATA_DIR/hidden-containers.json` 只保存界面隐藏列表（原子写、名称校验、最多 200 个），前端仅过滤 Docker 列表展示；`docker.total/running/unhealthy` 与提醒仍按全部容器统计，恢复单个用 `{name}`、恢复全部用 `{all:true}`。排序偏好仅存 `localStorage`（`nas-performance.docker-sort`）。
-- **慢变化数据与渐进披露**：硬盘容量只在页面打开时调用一次 `GET /api/storage`（`storage[].label` 纯名称、`path` 单独字段），不要放进 2 秒 `/api/metrics` 轮询渲染；Docker 隐藏按钮默认隐藏，触屏长按 460ms（移动 >10px 取消）/ 桌面悬停 / 键盘聚焦才展开，长按抬手 600ms 内抑制 `click` 防误触 `tools-center` 跳转，轮询重绘按 `state.revealedDocker` 保持展开并恢复聚焦按钮。
-- **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore`、`/api/docker/hide|unhide` 写数据目录中的忽略/隐藏 JSON；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`；「值得注意」弹层需 `role=dialog`、`aria-modal`、Esc/遮罩关闭、焦点循环与回退；改布局复测 320/360/390/1440 无溢出与裁剪。硬盘卡只显示 `storage[].ok` 挂载加载状态与容量，不得用 `ok` 推断物理盘 SMART 健康。
+- **外挂硬盘走 host sidecar，不读容器目录**：`server.mjs` 的 `readStorage()` 经 `/app/data/host-net.sock` 的 `/disks` 读取宿主机 `/host/mnt/usb*`（`nas-net-collector` 必须只读挂载 `/mnt:/host/mnt:ro`），按 `/proc/self/mounts` 确认挂载点并忽略 `/mnt/locadocker` 内部盘；不得回退显示容器 `/app/tools`、`/app/data` 目录。`label` 按容量生成（如 `16T 外挂硬盘`），`path` 保留宿主机路径 `/mnt/usb2`。
+- **慢变化数据与渐进披露**：外挂硬盘容量只在页面打开时调用一次 `GET /api/storage`（`storage[].label` 纯名称、`path` 单独字段），不要放进 2 秒 `/api/metrics` 轮询渲染；Docker 隐藏按钮默认隐藏，触屏长按 460ms（移动 >10px 取消）/ 桌面悬停 / 键盘聚焦才展开，长按抬手 600ms 内抑制 `click` 防误触 `tools-center` 跳转，轮询重绘按 `state.revealedDocker` 保持展开并恢复聚焦按钮。
+- **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore`、`/api/docker/hide|unhide` 写数据目录中的忽略/隐藏 JSON；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`；「值得注意」弹层需 `role=dialog`、`aria-modal`、Esc/遮罩关闭、焦点循环与回退；改布局复测 320/360/390/1440 无溢出与裁剪。外挂硬盘卡只显示 `storage[].ok` 挂载加载状态与容量，不得用 `ok` 推断物理盘 SMART 健康。
 
 ## 约定
 

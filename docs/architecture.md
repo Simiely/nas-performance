@@ -41,8 +41,8 @@ nas-performance app（127.0.0.1:8100）
   ├─ /proc/meminfo          → 内存 / Swap
   ├─ /sys/fs/cgroup/...     → 容器内存限制（可选）
   ├─ /proc/uptime           → 运行时长
-  ├─ /app/data/host-net.sock → host 网络 sidecar 读取路由器 WAN 口收发计数（非容器网卡）
-  ├─ fs.statfsSync()        → /app/tools 与 /app/data 挂载加载状态与容量
+  ├─ /app/data/host-net.sock → host 网络 sidecar：/net 路由器 WAN 口收发计数；/disks 宿主机外挂盘挂载状态与容量
+  ├─ fs.statfsSync()        → sidecar 内对 /host/mnt/usb* 外挂盘做容量采样（主容器不直接读外挂盘）
   ├─ /sys/class/thermal、hwmon → 温度与传感器（当前 NAS 容器可读）
   ├─ smartctl / 磁盘设备     → SMART（容器内不可用，明确显示「需宿主权限」）
   ├─ 127.0.0.1:8080/api/tools → Tools Center 工具运行状态
@@ -75,9 +75,9 @@ services:
 - 代理不可用时页面明确显示「Docker 只读代理未连接」和具体原因，不影响 CPU/内存/温度等其他指标。
 - 若镜像拉取失败，可将镜像改为 `tecnativa/docker-socket-proxy:lts`；若日志提示 socket 被 SELinux/AppArmor 拦截，再评估为该容器加最小权限策略。
 
-### 路由器 WAN 流量采集 sidecar（NAS compose 追加）
+### 路由器 WAN 流量与外挂硬盘采集 sidecar（NAS compose 追加）
 
-宿主机是 iStoreOS 路由器（默认路由接口由 sidecar 自动识别，当前为 `eth0`）；容器内 `/proc/net/dev` 只能看到 Tools Center 容器自己的网卡，所以 WAN 统计由 host 网络命名空间的只读 sidecar 提供。sidecar 只读 `/proc/net/dev` 与 `/proc/net/route`，按默认路由自动识别 WAN 口（可用 `WAN_IFACE` 覆盖），通过共享数据卷的 Unix socket `/app/data/host-net.sock` 响应请求，不监听 TCP 端口、不挂 Docker socket；只有 `/api/metrics` 被请求时才读取，无后台定时采样。
+宿主机是 iStoreOS 路由器（默认路由接口由 sidecar 自动识别，当前为 `eth0`）；容器内 `/proc/net/dev` 只能看到 Tools Center 容器自己的网卡，所以 WAN 统计由 host 网络命名空间的只读 sidecar 提供。外挂硬盘（当前 `/mnt/usb2` 16T、`/mnt/usb1` 4T）也不在主容器命名空间内，由同一 sidecar 通过只读挂载的 `/host/mnt` 读取 `/proc/self/mounts` 中 `usb*` 挂载点并 `statfs` 采样。sidecar 通过共享数据卷的 Unix socket `/app/data/host-net.sock` 响应 `/net` 与 `/disks` 请求，不监听 TCP 端口、不挂 Docker socket；只有页面请求相关接口时才读取，无后台定时采样。
 
 ```yaml
 services:
@@ -92,20 +92,26 @@ services:
       - NET_SOCKET=/app/data/host-net.sock
       # 可选：默认按默认路由自动识别（当前为 eth0）
       # - WAN_IFACE=eth0
+      # 可选：外挂盘挂载根目录与返回路径前缀（默认如下）
+      # - HOST_MNT_DIR=/host/mnt
+      # - HOST_MNT_PREFIX=/mnt
+      # - HOST_DISK_NAME_RE=^usb
     volumes:
       - /path/to/tools-center/tools:/app/tools:ro
       - /path/to/tools-center/data:/app/data
+      - /mnt:/host/mnt:ro
 ```
 
 - `nas-net-collector` 与 `web` 必须共享同一个数据卷（示例中的 `/path/to/tools-center/data` → `/app/data`），以传递 Unix socket。
-- 采集器未启动时，网络卡显示「WAN 不可用」与「WAN 采集器未连接」，不再回退展示容器网卡，避免把容器流量误当整机 WAN。
+- 必须给 `nas-net-collector` 只读挂载 `/mnt:/host/mnt:ro`；sidecar 只列出 `/host/mnt` 下名字匹配 `HOST_DISK_NAME_RE`（默认 `^usb`）且由挂载表确认的挂载点，自动忽略 `/mnt/locadocker` 等内部盘；同名目录存在但未挂载时返回 `ok:false`、`error:"未挂载"`。
+- 采集器未启动时，网络卡显示「WAN 不可用」与「WAN 采集器未连接」，外挂硬盘卡显示「加载失败」与采集器未连接说明；两者都不回退容器网卡或容器目录，避免把容器流量/容器目录误当整机指标。
 
 ### 数据边界
 
-- 容器内可真实获取：CPU、内存、运行时长、`/app/tools` 与 `/app/data` 挂载点加载状态与容量、Tools Center 工具状态、温度（实测当前 NAS 容器可读 thermal/hwmon）。
+- 容器内可真实获取：CPU、内存、运行时长、Tools Center 工具状态、温度（实测当前 NAS 容器可读 thermal/hwmon）。
 - 通过 Docker 只读代理可获取：全部 Docker 容器名称、镜像、状态/健康、CPU 占比、内存占用与上限、容器网络累计字节数。
-- 通过 host 网络 sidecar 可获取：路由器 WAN 口（默认路由接口）的上行/下行实时速率与累计字节数。
-- 容器内通常不可获取：硬盘 SMART、物理硬盘健康度、其他非路由网卡信息；页面明确显示「需宿主权限」或「不可用」而不是伪造。硬盘卡仅判断挂载点是否正确加载。
+- 通过 host 网络 sidecar 可获取：路由器 WAN 口（默认路由接口）的上行/下行实时速率与累计字节数，以及宿主机外挂盘挂载点容量。
+- 容器内通常不可获取：硬盘 SMART、物理硬盘健康度、其他非路由网卡信息；页面明确显示「需宿主权限」或「不可用」而不是伪造。外挂硬盘卡仅判断挂载点是否正确加载，不代表 SMART 健康度。
 - 所有接口只读，不提供命令执行、文件写入、管理密码、Docker socket 或 AI 令牌操作；仅 `/api/notices/ignore|restore` 与 `/api/docker/hide|unhide` 会向数据目录的 `ignored-notices.json` / `hidden-containers.json` 写入界面状态（原子写、数量上限 200）。
 
 ## 3. 后端路由
@@ -114,7 +120,7 @@ services:
 |---|---|---|---|
 | GET | `/health` | `{"ok":true,"ts":...}` | 平台健康检查 |
 | GET | `/api/metrics` | 指标 JSON 快照 | 页面每 2 秒调用；500ms 缓存防抖 |
-| GET | `/api/storage` | `{"ok":true,"ts":...,"storage":[...]}` | 硬盘挂载健康与容量；页面每次打开只调用一次，不随轮询刷新 |
+| GET | `/api/storage` | `{"ok":true,"ts":...,"storage":[...]}` | 宿主机外挂硬盘挂载健康与容量（经 sidecar `/disks`）；页面每次打开只调用一次，不随轮询刷新 |
 | GET | `/`、`/index.html` | HTML | 监控大屏页面 |
 | GET | `/style.css` | CSS | Apple HIG 暗色 Graphite 样式（系统字体、材质卡片、连续圆角） |
 | GET | `/app.js` | JS | 轮询、趋势图、渲染与交互 |
@@ -126,7 +132,7 @@ services:
 
 `server.mjs` 只监听 `127.0.0.1:<argv[2]>`，生产环境由 Tools Center 反代访问；直接访问端口不可从外部进入。
 
-采集是纯按需的：进程内没有后台采样定时器，`/health` 只返回存活状态，只有收到 `/api/metrics` 请求时才读取 `/proc`、`statfs`、Tools Center 工具列表等（500ms 缓存合并并发请求）。没有页面打开时不会采集指标。
+采集是纯按需的：进程内没有后台采样定时器，`/health` 只返回存活状态，只有收到 `/api/metrics` 请求时才读取 `/proc`、host sidecar（WAN/外挂盘）、Tools Center 工具列表等（500ms 缓存合并并发请求）。没有页面打开时不会采集指标。
 
 ### `/api/metrics` 返回结构
 
@@ -139,8 +145,8 @@ services:
   "cpu": { "usagePct": 12.3, "perCorePct": [10, 14, ...], "load1": 0.2, "load5": 0.1, "load15": 0.05, "cores": 8 },
   "memory": { "totalBytes": 0, "usedBytes": 0, "availableBytes": 0, "usagePct": 0, "swapTotalBytes": 0, "swapUsedBytes": 0, "cgroup": null },
   "storage": [
-    { "key": "tools", "label": "工具目录", "path": "/app/tools", "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 },
-    { "key": "data",  "label": "数据目录", "path": "/app/data",  "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 }
+    { "key": "usb2", "label": "16T 外挂硬盘", "path": "/mnt/usb2", "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 },
+    { "key": "usb1", "label": "4T 外挂硬盘",  "path": "/mnt/usb1", "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 }
   ],
   "network": { "scope": "wan", "available": true, "interface": "eth0", "rxBytesPerSec": 0, "txBytesPerSec": 0, "rxTotalBytes": 0, "txTotalBytes": 0, "interfaces": ["eth0", "eth1", "..."] },
   "notices": [
@@ -165,7 +171,7 @@ services:
 - Docker 内存口径：`memory_stats.usage - 缓存`（优先 `total_inactive_file`，兼容 `inactive_file` / `cache`）；无内存上限时 `memLimitBytes=null`。
 - Docker 列表每 3 秒缓存一次；运行中容器以 4 并发请求 `/containers/{id}/stats?stream=false&one-shot=1`（单请求超时 3000ms，避免等待 Docker 默认两个采样周期导致多容器超时），CPU 用本服务上一次快照与本次快照的差值按整机占比计算；列表失败时 `available=false` 并返回可读错误。
 - `hiddenContainers` 仅为界面隐藏列表：前端据此过滤 Docker 列表展示，`docker.total` / `running` / `unhealthy` 与提醒仍按全部容器统计；`hidden-containers.json` 缺失或损坏时按空列表降级。
-- 存储挂载读取失败（`storage[].ok=false`）时生成稳定提醒 `storage:unavailable:<key>`；使用率阈值仍为 `storage:high:<key>`。
+- 外挂硬盘读取失败（`storage[].ok=false`，含未挂载目录与 sidecar 不可用）时生成稳定提醒 `storage:unavailable:<key>`（如 `storage:unavailable:usb1`、`storage:unavailable:host`）；使用率阈值仍为 `storage:high:<key>`。
 
 ## 4. 前端结构（Apple HIG 暗色 Graphite 版）
 
@@ -175,11 +181,11 @@ services:
   2. **顶部「值得注意」按钮**（全宽卡片式按钮，移动 52px / 桌面 56px 高）：左侧铃铛图标（按最高严重级别着色：clear 绿 / info 蓝 / warning 橙 / critical 红），中部标题 + 副文案（`N 条提醒 · 点击查看详情` 或 `当前全部正常`），右侧数量徽标（0 时隐藏）与 chevron；点击打开详情弹层。原页面底部常驻「注意事项」已移除，口径说明只保留在本文档与 README。
   3. 四个核心指标以 2×2 磁贴置顶：CPU 使用率、内存、运行时间、Docker 健康度（全部 Docker 容器运行中/总数、异常/未运行状态）。每卡使用标签 12.5–13px、大数字 40–42px（等宽数字 `tabular-nums`）、状态胶囊、12px 辅助说明；行高对齐（移动端 128px，桌面 145px）。**运行时间只显示「天 + 小时」**：天数以 42px 大号数字（移动端 `clamp(30px, 10.2vw, 42px)`，320–390 宽度自适应）呈现，后接小号「天」与「N小时」，不再显示分钟和秒。
   4. 「网络使用」与「温度」常驻卡片并排：网络卡展示路由器 WAN 口（默认路由接口，如 `eth0 · WAN 口`）的 WAN 下行 / WAN 上行实时速率（大号数字）+ 累计字节数；采集器未连接时显示 `--` 与「WAN 不可用」。温度卡展示最高温度（40–42px 等宽数字 + °C 单位）、状态胶囊（正常 / 偏高 ≥70°C / 告警 ≥85°C / 不可用）、传感器数量与按芯片分组的代表传感器胶囊（最高 4 个，完整传感器列表放在 `title` 中）。桌面两卡同高并排（网络较宽、温度较窄），≤900px 自动上下堆叠；温度数据不可用时显示 `--` 与「需宿主权限」占位。
-  5. **硬盘健康与占用卡**（全宽卡片）：顶部硬盘图标 + 「硬盘」标题 + 状态胶囊（全部挂载点 `ok !== false` 显示「健康」，任一失败显示「部分异常」/「加载失败」，未加载显示「等待」）。每个挂载点单独一块：`工具目录 /app/tools`、`数据目录 /app/data`（绿色状态点 + 名称 + 路径 + 右侧大号使用率），副行 `已用 x / 共 y`，下方独立容量条；失败挂载点该块标红显示「未加载」与错误原因。桌面两列并排（`auto-fit, minmax(260px, 1fr)`），移动端单列。数据只在页面打开时由 `GET /api/storage` 读取一次（不随 2 秒轮询刷新）；`/api/metrics` 的 `storage[]` 仅用于 `storage:unavailable:<key>` / `storage:high:<key>` 提醒。只判断挂载点是否正确加载，不代表 SMART/物理盘健康。
+  5. **外挂硬盘健康与占用卡**（全宽卡片）：顶部硬盘图标 + 「外挂硬盘」标题 + 状态胶囊（全部外挂盘 `ok !== false` 显示「健康」，任一失败显示「部分异常」/「加载失败」，未发现外挂盘显示「未发现」）。每块外挂盘单独一块：`16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`（绿色状态点 + 名称 + 宿主机路径 + 右侧大号使用率），副行 `已用 x / 共 y`，下方独立容量条；失败外挂盘该块标红显示「未加载」与错误原因。桌面两列并排（`auto-fit, minmax(260px, 1fr)`），移动端单列。数据只在页面打开时由 `GET /api/storage` 读取一次（不随 2 秒轮询刷新）；`/api/metrics` 的 `storage[]` 仅用于 `storage:unavailable:<key>` / `storage:high:<key>` 提醒。不再展示容器 `/app/tools`、`/app/data` 目录；只判断挂载点是否正确加载，不代表 SMART/物理盘健康。
   6. 主分栏 `.main-grid`（桌面两列，≤900px 单列堆叠）：
      - **CPU / 内存趋势图在左前**：Canvas 仅保留 0/50/100 三条水平网格线、11px 轴标签、2px 圆角折线 + 青绿渐隐填充、轻触/悬停毛玻璃 tooltip；最近 60 个采样点、2 秒/次、窗口 2 分钟。
      - **Docker 容器列表在右后**：默认「异常优先」排序；面板工具栏提供 `<select id="dockerSort">` 四种排序（异常优先 / CPU 占用 / 内存占用 / 名称），选择结果写入 `localStorage` key `nas-performance.docker-sort`；有隐藏容器时出现 44px「已隐藏 N」按钮，点击展开内联隐藏列表，可逐个「显示」或「全部显示」，并注明「隐藏只影响容器列表，不改变 Docker 健康统计与提醒」。容器行含语义状态点、容器名、CPU 整机占比与内存占用（有上限时显示上限和百分比）、状态文字、`tools-center` 可点击进入 Tools Center 首页 `/`（带 chevron）以及行尾 44×44 眼睛图标隐藏按钮（`data-hide-container`，含 `aria-label`/`title`）。**隐藏按钮默认隐藏**（`width:0`、`opacity:0`、不占位、`pointer-events:none`）：触屏长按容器行约 460ms 展开（`pointerdown` 计时，移动超过 10px 取消；`actions-open` 类），桌面鼠标悬停或键盘聚焦（`:focus-within`）展开；点击已展开行以外区域收起；长按触发后 600ms 内抑制 `click`（避免误触 `tools-center` 跳转），并禁用容器行 `contextmenu`；每次轮询重绘保持已展开容器的 `actions-open` 状态。隐藏只过滤列表展示，Docker 健康磁贴/面板计数与提醒仍按全部容器统计；全部容器被隐藏时显示空态提示「点击上方『已隐藏 N』可重新显示」。代理未连接时显示明确错误占位，不伪造数据。
-  7. 运行环境与 Tools Center 工具收进默认折叠的「更多指标」`<details>`（52px 触控摘要行），展开为全宽分组子卡（硬盘信息只在顶部硬盘卡展示，不再重复存储子卡）；摘要行显示 `硬盘 N 个挂载点健康 · 工具 x/y`；Tools Center 工具保留原有可点击直达链接。
+  7. 运行环境与 Tools Center 工具收进默认折叠的「更多指标」`<details>`（52px 触控摘要行），展开为全宽分组子卡（外挂硬盘信息只在顶部硬盘卡展示，不再重复存储子卡）；摘要行显示 `外挂硬盘 N 块健康 · 工具 x/y`；Tools Center 工具保留原有可点击直达链接。
 - **「值得注意」弹层交互（Apple HIG sheet）**：
   - 移动端为底部 sheet（宽 100%、仅顶部 22px 圆角、最大高度 82dvh、底部 `env(safe-area-inset-bottom)` 安全区）；桌面为居中 dialog（最大宽 520px、最大高度 `min(76dvh, 640px)`、22px 圆角）；背景为半透明毛玻璃遮罩。
   - 无障碍：容器 `role="dialog"`、`aria-modal="true"`、`aria-labelledby="noticeSheetTitle"`；打开后焦点移至关闭按钮，Tab 在弹层可用控件间循环，Esc 或点击遮罩关闭，关闭后焦点回退到触发按钮；打开时 `body.sheet-open` 锁定背景滚动。
@@ -194,7 +200,7 @@ services:
   - 交互自动化校验：点击「值得注意」打开弹层，忽略一条后徽标 3→2、已忽略 1、恢复后恢复 3；Esc 关闭且 `aria-expanded=false`；Docker 排序 default→CPU→内存→名称首项符合预期；隐藏 redis 后容器列表移除但 `Docker 健康` 总数仍为 6、`已隐藏 1`，恢复单个与全部正常；0 条提醒空态、全部容器隐藏空态均正常且无控制台错误。
 - `app.js`：
   - 每 2 秒 `fetch(__BASE__ + "/api/metrics")`，失败保留旧数据并显示 `alertBar` 与重试提示，成功后自动清除；`state.dockerSort` 从 `localStorage` 读取并校验四种排序值。
-  - 页面初始化时调用一次 `loadStorage()` → `GET /api/storage` 渲染硬盘卡（失败显示「加载失败」）；`render()` 不再读取 `/api/metrics` 里的 `storage`，因此硬盘容量不随 2 秒轮询刷新。
+  - 页面初始化时调用一次 `loadStorage()` → `GET /api/storage` 渲染外挂硬盘卡（失败显示「加载失败」；无外挂盘显示「未发现外挂硬盘」）；`render()` 不再读取 `/api/metrics` 里的 `storage`，因此外挂硬盘容量不随 2 秒轮询刷新。
   - `initDockerLongPress()` 监听 `#dockerList` 的 `pointerdown/move/up/cancel/leave` 与 `contextmenu`：460ms 长按展开该行 `.row-hide-btn`，短按或滑动取消，点击外部收起；重绘后按 `state.revealedDocker` 恢复展开状态，并为聚焦中的隐藏按钮恢复焦点。
   - 保存最近 60 个采样点，Canvas 绘制 CPU（`#5fe0d0`，渐隐填充）与内存（`#64d2ff`）双折线。
   - 提醒弹层：`renderNotices` 维护按钮徽标/副标题、弹层列表与忽略计数；`openNoticeSheet` / `closeNoticeSheet` 管理焦点、`aria-expanded` 与 `body.sheet-open`；忽略/恢复调用 `/api/notices/*` 后即时更新 UI 并继续轮询同步。
@@ -213,4 +219,4 @@ services:
 4. 页面无外部 CDN 请求、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本。
 5. 温度/SMART/Docker 只读代理无法获取时显示明确占位说明，不伪造数据；Docker 代理可用时能看到全部容器状态及 CPU/内存占用。
 6. 工具列表所有 `<a class="tool-row">` 的 `href` 为根路径 `/tool/<id>/`，四项均返回 HTTP 200 且点击可正确跳转。
-7. 顶部「值得注意」按钮可打开弹层，忽略后徽标数字即时减少并持久化；Docker 列表可排序、可隐藏/恢复容器且隐藏不改变健康统计；硬盘卡正确显示挂载加载状态，异常挂载进入提醒；运行时间只显示天与小时。
+7. 顶部「值得注意」按钮可打开弹层，忽略后徽标数字即时减少并持久化；Docker 列表可排序、可隐藏/恢复容器且隐藏不改变健康统计；外挂硬盘卡只显示宿主机外挂盘（如 16T `/mnt/usb2`、4T `/mnt/usb1`）的挂载加载状态与容量，不显示容器目录，异常挂载进入提醒；运行时间只显示天与小时。

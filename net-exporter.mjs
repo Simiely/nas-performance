@@ -1,6 +1,6 @@
 // nas-performance/net-exporter.mjs
-// 由 host 网络命名空间的只读 sidecar 运行，只读取 /proc/net/dev 与 /proc/net/route。
-// 通过共享数据卷中的 Unix socket 响应 /net 请求，不监听 TCP 端口。
+// 由 host 网络命名空间的只读 sidecar 运行：读取 /proc/net/dev、/proc/net/route 与宿主机外挂盘挂载点。
+// 通过共享数据卷中的 Unix socket 响应 /net 与 /disks 请求，不监听 TCP 端口。
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,6 +10,10 @@ const SOCKET_PATH = process.env.NET_SOCKET || "/app/data/host-net.sock";
 const PROC_NET_DEV = process.env.PROC_NET_DEV || "/proc/net/dev";
 const PROC_NET_ROUTE = process.env.PROC_NET_ROUTE || "/proc/net/route";
 const FORCED_IFACE = (process.env.WAN_IFACE || "").trim();
+const HOST_MNT_DIR = process.env.HOST_MNT_DIR || "/host/mnt";
+const HOST_MNT_PREFIX = (process.env.HOST_MNT_PREFIX || "/mnt").replace(/\/+$/, "");
+const HOST_DISK_NAME_RE = new RegExp(process.env.HOST_DISK_NAME_RE || "^usb", "i");
+const PROC_MOUNTS = process.env.PROC_MOUNTS || "/proc/self/mounts";
 
 const NOISE_IFACE = /^(lo|docker\d*|br-[0-9a-f]+|veth.*|virbr.*|zt.*|tunl.*|sit.*|gre.*|gretap.*|erspan.*|ip6.*|dummy.*|teql.*|siit.*)$/i;
 
@@ -57,6 +61,79 @@ function pickWanInterface(devText, routeText) {
   return null;
 }
 
+function parseMountEntries(text) {
+  const entries = [];
+  for (const raw of String(text || "").split("\n")) {
+    const cols = raw.trim().split(/\s+/);
+    if (cols.length < 4) continue;
+    const [device, mountpointRaw, fstype] = cols;
+    const mountpoint = mountpointRaw.replace(/\\040/g, " ").replace(/\\011/g, "\t");
+    if (!mountpoint || !mountpoint.startsWith("/")) continue;
+    entries.push({ device, mountpoint, fstype });
+  }
+  return entries;
+}
+
+function statHostDisk(key, displayPath, device, fstype, target) {
+  try {
+    const s = fs.statfsSync(target);
+    const bsize = Number(s.bsize) || 4096;
+    const totalBytes = Number(s.blocks) * bsize;
+    const freeBytes = Number(s.bavail) * bsize;
+    const usedBytes = Math.max(0, totalBytes - Number(s.bfree) * bsize);
+    const denom = usedBytes + freeBytes;
+    return {
+      key, path: displayPath, device, fstype, ok: true,
+      totalBytes, usedBytes, freeBytes,
+      usagePct: denom > 0 ? Math.max(0, Math.min(100, (usedBytes / denom) * 100)) : 0,
+    };
+  } catch (err) {
+    return {
+      key, path: displayPath, device, fstype, ok: false,
+      error: String(err && err.message ? err.message : err),
+      totalBytes: 0, usedBytes: 0, freeBytes: 0, usagePct: 0,
+    };
+  }
+}
+
+function readHostDisks() {
+  let mountText;
+  try {
+    mountText = fs.readFileSync(PROC_MOUNTS, "utf8");
+  } catch (err) {
+    return { ok: false, available: false, error: "无法读取容器挂载表：" + String(err && err.message ? err.message : err) };
+  }
+  let dirEntries;
+  try {
+    dirEntries = fs.readdirSync(HOST_MNT_DIR, { withFileTypes: true });
+  } catch {
+    return { ok: false, available: false, error: `未挂载宿主机 /mnt（需为 nas-net-collector 只读挂载 /mnt:${HOST_MNT_DIR}）` };
+  }
+  const mounted = new Map();
+  for (const entry of parseMountEntries(mountText)) {
+    if (!entry.mountpoint.startsWith(`${HOST_MNT_DIR}/`)) continue;
+    const name = entry.mountpoint.slice(HOST_MNT_DIR.length + 1);
+    if (!name || name.includes("/") || !HOST_DISK_NAME_RE.test(name)) continue;
+    mounted.set(name, entry);
+  }
+  const names = new Set(mounted.keys());
+  for (const ent of dirEntries) {
+    if (ent && ent.isDirectory() && HOST_DISK_NAME_RE.test(ent.name)) names.add(ent.name);
+  }
+  const disks = [];
+  for (const name of names) {
+    const displayPath = `${HOST_MNT_PREFIX}/${name}`;
+    const entry = mounted.get(name);
+    if (!entry) {
+      disks.push({ key: name, path: displayPath, ok: false, error: "未挂载", totalBytes: 0, usedBytes: 0, freeBytes: 0, usagePct: 0 });
+      continue;
+    }
+    disks.push(statHostDisk(name, displayPath, entry.device, entry.fstype, entry.mountpoint));
+  }
+  disks.sort((a, b) => (Number(b.ok !== false) - Number(a.ok !== false)) || ((b.totalBytes || 0) - (a.totalBytes || 0)) || a.key.localeCompare(b.key));
+  return { ok: true, available: true, disks };
+}
+
 function sendJson(res, status, obj, method = "GET") {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
@@ -68,7 +145,7 @@ function sendJson(res, status, obj, method = "GET") {
   res.end(body);
 }
 
-export { parseNetDev, parseDefaultRouteIfaces, pickWanInterface };
+export { parseNetDev, parseDefaultRouteIfaces, pickWanInterface, parseMountEntries, readHostDisks };
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
@@ -81,6 +158,19 @@ if (isMain) {
       }
       if (url.pathname === "/health") {
         return sendJson(res, 200, { ok: true, ts: Date.now() }, method);
+      }
+      if (url.pathname === "/disks") {
+        const result = readHostDisks();
+        if (!result.ok || !result.available) {
+          return sendJson(res, 503, { ok: false, available: false, error: result.error || "外挂硬盘不可用" }, method);
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          scope: "host-disks",
+          available: true,
+          disks: result.disks,
+          ts: Date.now(),
+        }, method);
       }
       if (url.pathname !== "/net") {
         return sendJson(res, 404, { ok: false, error: "not found" }, method);

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -26,23 +26,46 @@ async function waitHealth() {
   throw new Error("server did not become healthy");
 }
 
-test("metrics, WAN sidecar, notices ignore/restore and hidden containers persistence", async () => {
+test("metrics, WAN sidecar, host external disks, notices ignore/restore and hidden containers persistence", async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "nas-perf-data-"));
-  fs.mkdirSync(path.join(dataDir, "tools"), { recursive: true });
   let count = 0;
+  let disksMode = "ok";
+  const diskUsb2 = {
+    key: "usb2", path: "/mnt/usb2", device: "/dev/sda1", fstype: "ext4", ok: true,
+    totalBytes: 16_000_000_000_000, usedBytes: 8_000_000_000_000, freeBytes: 8_000_000_000_000, usagePct: 50,
+  };
+  const diskUsb1 = {
+    key: "usb1", path: "/mnt/usb1", device: "/dev/sdb1", fstype: "ext4", ok: true,
+    totalBytes: 4_000_000_000_000, usedBytes: 3_000_000_000_000, freeBytes: 1_000_000_000_000, usagePct: 75,
+  };
   const mock = http.createServer((req, res) => {
     count++;
-    const body = JSON.stringify({
-      ok: true,
-      scope: "wan",
-      available: true,
-      interface: "eth0",
-      rxTotalBytes: 1_000_000 + count * 100_000,
-      txTotalBytes: 500_000 + count * 50_000,
-      interfaces: ["eth0", "eth1", "br-lan"],
-      ts: Date.now(),
-    });
-    res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+    let status = 200;
+    let payload;
+    if ((req.url || "").startsWith("/disks")) {
+      if (disksMode === "error") {
+        status = 503;
+        payload = { ok: false, available: false, error: "未挂载宿主机 /mnt（测试）" };
+      } else {
+        const disks = disksMode === "partial"
+          ? [{ ...diskUsb2 }, { ...diskUsb1, ok: false, error: "未挂载", totalBytes: 0, usedBytes: 0, freeBytes: 0, usagePct: 0 }]
+          : [{ ...diskUsb2 }, { ...diskUsb1 }];
+        payload = { ok: true, scope: "host-disks", available: true, disks, ts: Date.now() };
+      }
+    } else {
+      payload = {
+        ok: true,
+        scope: "wan",
+        available: true,
+        interface: "eth0",
+        rxTotalBytes: 1_000_000 + count * 100_000,
+        txTotalBytes: 500_000 + count * 50_000,
+        interfaces: ["eth0", "eth1", "br-lan"],
+        ts: Date.now(),
+      };
+    }
+    const body = JSON.stringify(payload);
+    res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
     res.end(body);
   });
   await new Promise((resolve, reject) => {
@@ -56,7 +79,6 @@ test("metrics, WAN sidecar, notices ignore/restore and hidden containers persist
       ...process.env,
       PORT: String(PORT),
       DATA_DIR: dataDir,
-      TOOLS_DIR: path.join(dataDir, "tools"),
       HOST_NET_SOCKET: SOCK,
       DOCKER_PROXY_URL: "off",
       TC_API_URL: "http://127.0.0.1:9/api/tools",
@@ -89,17 +111,19 @@ test("metrics, WAN sidecar, notices ignore/restore and hidden containers persist
     assert.ok(m1.network.rxTotalBytes >= 1_100_000);
     assert.ok(Array.isArray(m1.storage) && m1.storage.length > 0);
     assert.equal(m1.storage.every((s) => s.ok === true), true);
+    assert.deepEqual(m1.storage.map((s) => s.key), ["usb2", "usb1"]);
     assert.deepEqual(m1.hiddenContainers, []);
 
-    // /api/storage：每个挂载点独立返回名称、路径、健康(ok)与容量占用
+    // /api/storage：只返回宿主机外挂硬盘，不再返回容器 /app/tools 与 /app/data 目录
     const st1 = await (await fetch(`${BASE}/api/storage`)).json();
     assert.equal(st1.ok, true);
-    assert.deepEqual(st1.storage.map((s) => s.key), ["tools", "data"]);
+    assert.deepEqual(st1.storage.map((s) => s.key), ["usb2", "usb1"]);
+    assert.deepEqual(st1.storage.map((s) => s.label), ["16T 外挂硬盘", "4T 外挂硬盘"]);
     for (const st of st1.storage) {
       assert.equal(st.ok, true);
       assert.equal(typeof st.label, "string");
       assert.equal(st.label.includes("/"), false);
-      assert.equal(st.path, st.key === "tools" ? path.join(dataDir, "tools") : dataDir);
+      assert.equal(st.path, st.key === "usb2" ? "/mnt/usb2" : "/mnt/usb1");
       assert.equal(typeof st.usedBytes, "number");
       assert.equal(typeof st.totalBytes, "number");
       assert.equal(typeof st.freeBytes, "number");
@@ -162,19 +186,78 @@ test("metrics, WAN sidecar, notices ignore/restore and hidden containers persist
     const mCleared = await getMetrics();
     assert.deepEqual(mCleared.hiddenContainers, []);
 
-    // 挂载点不可读时：storage.ok=false 且生成 storage:unavailable 提醒
-    fs.rmSync(path.join(dataDir, "tools"), { recursive: true, force: true });
+    // 外挂盘未挂载时：storage.ok=false 且生成 storage:unavailable 提醒
+    disksMode = "partial";
     await new Promise((r) => setTimeout(r, 600));
     const mNoMount = await getMetrics();
-    const toolsStorage = mNoMount.storage.find((s) => s.key === "tools");
-    assert.equal(toolsStorage.ok, false);
-    assert.equal(mNoMount.notices.some((n) => n.id === "storage:unavailable:tools"), true);
+    const usb1Storage = mNoMount.storage.find((s) => s.key === "usb1");
+    assert.equal(usb1Storage.ok, false);
+    assert.equal(usb1Storage.error, "未挂载");
+    assert.equal(mNoMount.notices.some((n) => n.id === "storage:unavailable:usb1"), true);
     const stNoMount = await (await fetch(`${BASE}/api/storage`)).json();
-    assert.equal(stNoMount.storage.find((s) => s.key === "tools").ok, false);
-    assert.equal(stNoMount.storage.find((s) => s.key === "data").ok, true);
+    assert.equal(stNoMount.storage.find((s) => s.key === "usb1").ok, false);
+    assert.equal(stNoMount.storage.find((s) => s.key === "usb2").ok, true);
+
+    // 采集器不可用时不回退到容器目录，而是返回外挂硬盘读取失败项
+    disksMode = "error";
+    const stDown = await (await fetch(`${BASE}/api/storage`)).json();
+    assert.deepEqual(stDown.storage.map((s) => s.key), ["host"]);
+    assert.equal(stDown.storage[0].ok, false);
+    assert.match(stDown.storage[0].error, /宿主机 \/mnt/);
   } finally {
     child.kill();
     await new Promise((resolve) => mock.close(resolve));
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("host disk collector discovers usb mounts, ignores internal mounts and reports unmounted usb dirs", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "nas-perf-disks-"));
+  const hostMnt = path.join(root, "host-mnt");
+  fs.mkdirSync(path.join(hostMnt, "usb1"), { recursive: true });
+  fs.mkdirSync(path.join(hostMnt, "usb2"), { recursive: true });
+  fs.mkdirSync(path.join(hostMnt, "usb9"), { recursive: true });
+  fs.mkdirSync(path.join(hostMnt, "locadocker"), { recursive: true });
+  const mountsFile = path.join(root, "mounts");
+  fs.writeFileSync(mountsFile, [
+    `/dev/nvme0n1p4 ${hostMnt}/locadocker ext4 ro,relatime 0 0`,
+    `/dev/sda1 ${hostMnt}/usb2 ext4 ro,relatime 0 0`,
+    `/dev/sdb1 ${hostMnt}/usb1 ext4 ro,relatime 0 0`,
+    `tmpfs ${hostMnt} tmpfs ro 0 0`,
+  ].join("\n"));
+  const prev = {
+    HOST_MNT_DIR: process.env.HOST_MNT_DIR,
+    HOST_MNT_PREFIX: process.env.HOST_MNT_PREFIX,
+    PROC_MOUNTS: process.env.PROC_MOUNTS,
+    HOST_DISK_NAME_RE: process.env.HOST_DISK_NAME_RE,
+  };
+  process.env.HOST_MNT_DIR = hostMnt;
+  process.env.HOST_MNT_PREFIX = "/mnt";
+  process.env.PROC_MOUNTS = mountsFile;
+  delete process.env.HOST_DISK_NAME_RE;
+  try {
+    const mod = await import(pathToFileURL(path.join(ROOT, "net-exporter.mjs")).href + `?t=${Date.now()}`);
+    const parsed = mod.parseMountEntries(fs.readFileSync(mountsFile, "utf8"));
+    assert.equal(parsed.length, 4);
+    const result = mod.readHostDisks();
+    assert.equal(result.ok, true);
+    assert.equal(result.available, true);
+    assert.deepEqual(result.disks.map((d) => d.key).sort(), ["usb1", "usb2", "usb9"]);
+    const byKey = Object.fromEntries(result.disks.map((d) => [d.key, d]));
+    assert.equal(byKey.usb1.ok, true);
+    assert.equal(byKey.usb1.path, "/mnt/usb1");
+    assert.equal(byKey.usb2.ok, true);
+    assert.equal(byKey.usb2.path, "/mnt/usb2");
+    assert.equal(byKey.usb2.device, "/dev/sda1");
+    assert.equal(typeof byKey.usb2.totalBytes, "number");
+    assert.equal(byKey.usb9.ok, false);
+    assert.equal(byKey.usb9.error, "未挂载");
+    assert.equal(byKey.locadocker, undefined);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

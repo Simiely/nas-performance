@@ -1,6 +1,6 @@
 # nas-performance
 
-Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、硬盘挂载健康与各挂载点占用、CPU/内存趋势与可排序/隐藏的 Docker 容器列表**；**「值得注意」以页面顶部按钮 + 数量徽标呈现，点击弹层查看详情**。
+Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、宿主机外挂硬盘占用、CPU/内存趋势与可排序/隐藏的 Docker 容器列表**；**「值得注意」以页面顶部按钮 + 数量徽标呈现，点击弹层查看详情**。
 
 ## 平台版（tools-center）
 
@@ -22,7 +22,7 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 - **「值得注意」顶部按钮 + 弹层**：页面顶部显示提醒按钮与数量徽标，点击打开详情弹层（移动端底部 sheet / 桌面居中 dialog，支持 Esc / 遮罩关闭与焦点回退）；聚合 Docker 不可用、容器异常/重启/暂停/已停止/统计失败、Tools Center 不可用、WAN 不可用、存储挂载异常、温度/CPU/内存/存储阈值等；单条可忽略并持久化到 `/app/data/ignored-notices.json`，忽略后按钮与弹层数字立即减少，支持一键恢复已忽略。原页面底部常驻「注意事项」已移除。
 - **网络使用（WAN）**：展示 NAS 宿主路由器默认路由接口（如 `eth0`）的下行/上行实时速率与累计字节；不把容器网卡流量误当整机 WAN。
 - **温度**：读取容器可见的 thermal/hwmon 最高温度与传感器分组；不可用时明确显示「不可用/需宿主权限」，不伪造数据。
-- **硬盘健康与各挂载点占用**：全宽硬盘卡按挂载点分别展示「工具目录 `/app/tools`」「数据目录 `/app/data`」的健康状态、使用率、`已用 x / 共 y` 与独立容量条；正常时标题胶囊显示「健康」，任一挂载失败显示「部分异常 / 加载失败」、该行标红并生成 `storage:unavailable:<key>` 提醒。容量只在每次打开页面时通过 `GET /api/storage` 读取一次，不随 2 秒轮询刷新。SMART/物理硬盘健康仍以「需宿主权限」占位，不伪造数据。
+- **外挂硬盘健康与占用**：全宽「外挂硬盘」卡只展示宿主机外挂盘（如 `16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`，对应 `HOST_DISK_NAME_RE` 识别的 `/mnt/usb*` 挂载点），不再展示容器 `/app/tools`、`/app/data` 目录；每块盘显示健康状态、使用率、`已用 x / 共 y` 与独立容量条；正常时标题胶囊显示「健康」，任一外挂盘未挂载或采集器不可用显示「部分异常 / 加载失败」、该行标红并生成 `storage:unavailable:<key>` 提醒。容量只在每次打开页面时通过 `GET /api/storage` 读取一次，不随 2 秒轮询刷新。SMART/物理硬盘健康仍以「需宿主权限」占位，不伪造数据。
 - **CPU / 内存趋势前移**：趋势图位于 Docker 容器列表之前，首屏更早看到变化趋势。
 - **Docker 全容器列表**：经只读 Docker socket proxy 读取全部容器，展示状态/健康、CPU 整机占比、内存占用与上限；使用 `one-shot=1` + 并发 + 快照差值避免默认 stats 双采样超时。支持按**异常优先 / CPU 占用 / 内存占用 / 名称**排序（`localStorage` 记忆），并支持隐藏单个容器（持久化到 `/app/data/hidden-containers.json`）；行尾眼睛按钮平时隐藏，**触屏长按容器行约 0.46 秒**（桌面悬停/键盘聚焦）才展开，点击外部收起；「已隐藏 N」可展开恢复单个或全部，隐藏只影响列表显示，不改变 Docker 健康统计与提醒。
 - **按需采样**：页面未打开、已关闭或处于后台时前端不请求 `/api/metrics`；后端无后台定时采样，只有收到 `/api/metrics` 请求时才采集。
@@ -33,7 +33,7 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 | 数据 | 来源 | 说明 |
 |---|---|---|
 | CPU / 内存 / 运行时间 | 容器内 `/proc`、cgroup | 为容器可见的整机 `/proc` 视图（容器与宿主共享内核），非单容器限额；无 cgroup 限额时按整机内存展示 |
-| 存储 | `statfs` | `/app/tools` 与 `/app/data` 挂载点是否加载成功及容量；不代表物理硬盘 SMART 健康度 |
+| 外挂硬盘 | host sidecar `/disks`（读取 `/host/mnt` 外挂盘挂载点 + `statfs`） | 宿主机 `/mnt/usb*` 外挂盘是否已挂载及容量；内部盘（如 `/mnt/locadocker`）与容器目录不展示；不代表物理硬盘 SMART 健康度 |
 | Docker | 只读代理 `DOCKER_PROXY_URL` | 全部宿主机容器；代理不可用时明确报错，不影响其他指标 |
 | WAN 网络 | host 网络 sidecar + Unix socket | 只读 `/proc/net/dev` 与 `/proc/net/route`，仅页面请求时采样；采集器未连接时显示 WAN 不可用，不回退容器网卡 |
 | 温度 | `/sys/class/thermal`、hwmon | 容器内可见传感器的最高值；无传感器时显示占位说明 |
@@ -57,12 +57,14 @@ node server.mjs 8100
 | `PORT` / 位置参数 | `8140`（平台托管时传 `8100`） | 监听 `127.0.0.1:<port>` |
 | `TC_PORT` / `TC_API_URL` / `TC_VERSION_URL` | `8080` / 自动推导 | Tools Center 状态接口 |
 | `DOCKER_PROXY_URL` | `http://docker-proxy:2375` | 设为 `off` 可关闭 Docker 采集 |
-| `HOST_NET_SOCKET` | `/app/data/host-net.sock` | WAN 采集 sidecar 的 Unix socket |
-| `TOOLS_DIR` / `DATA_DIR` | `/app/tools` / `/app/data` | 挂载卷路径 |
+| `HOST_NET_SOCKET` | `/app/data/host-net.sock` | WAN 与外挂盘采集 sidecar 的 Unix socket（`/net`、`/disks`） |
+| `DATA_DIR` | `/app/data` | 数据目录（密码/日志/AI 令牌/设置） |
+| `HOST_MNT_DIR` / `HOST_MNT_PREFIX` | `/host/mnt` / `/mnt` | sidecar 容器内外挂盘挂载根目录与返回给界面的宿主机路径前缀 |
+| `HOST_DISK_NAME_RE` | `^usb` | sidecar 识别外挂盘挂载点目录名的正则（默认 `usb1`、`usb2`） |
 
 ## NAS 部署
 
-部署由三部分组成：Tools Center 主容器托管 `nas-performance`、只读 Docker socket proxy、host 网络命名空间的 `nas-net-collector` sidecar（读取路由器 WAN 口）。完整 compose 片段、路由表与数据边界见 [`docs/architecture.md`](docs/architecture.md)。
+部署由三部分组成：Tools Center 主容器托管 `nas-performance`、只读 Docker socket proxy、host 网络命名空间的 `nas-net-collector` sidecar（读取路由器 WAN 口与宿主机外挂盘；需只读挂载 `/mnt:/host/mnt:ro`）。完整 compose 片段、路由表与数据边界见 [`docs/architecture.md`](docs/architecture.md)。
 
 部署后验证：
 
@@ -78,7 +80,7 @@ curl http://<平台地址>:2626/tool/nas-performance/api/storage
 |---|---|---|
 | GET | `/health` | 健康检查 `{"ok":true,"ts":...}` |
 | GET | `/api/metrics` | 指标 JSON 快照（页面每 2 秒请求，500ms 缓存合并并发；包含 `notices`、`ignoredNoticeCount`、`hiddenContainers`） |
-| GET | `/api/storage` | 硬盘挂载点健康与容量 `{"ok":true,"ts":...,"storage":[...]}`（页面每次打开请求一次，不随轮询刷新） |
+| GET | `/api/storage` | 外挂硬盘健康与容量 `{"ok":true,"ts":...,"storage":[...]}`（页面每次打开请求一次，不随轮询刷新；`label` 如 `16T 外挂硬盘`，`path` 如 `/mnt/usb2`） |
 | GET | `/`、`/index.html`、`/style.css`、`/app.js` | 前端静态资源 |
 | POST | `/api/notices/ignore` | body `{"id":"..."}` 持久化忽略单条提醒 |
 | POST | `/api/notices/restore` | 清空忽略列表，恢复全部提醒 |
@@ -92,7 +94,7 @@ npm run check   # 语法校验
 npm test        # node:test 后端接口、提醒忽略/恢复、容器隐藏/恢复与挂载异常测试
 ```
 
-前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；所有按钮与工具行触控区 ≥44×44px；「值得注意」弹层支持 Esc/遮罩关闭与焦点回退，忽略后数量即时减少；硬盘卡按挂载点显示健康与 `已用/共` 容量且 `/api/storage` 每次打开只请求一次；Docker 隐藏按钮平时隐藏、长按（桌面悬停/聚焦）展开且长按不误触跳转，隐藏/恢复不改变健康统计。
+前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；所有按钮与工具行触控区 ≥44×44px；「值得注意」弹层支持 Esc/遮罩关闭与焦点回退，忽略后数量即时减少；外挂硬盘卡只展示宿主机外挂盘（如 `16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`）、不出现 `/app/tools` `/app/data` 目录，且 `/api/storage` 每次打开只请求一次；Docker 隐藏按钮平时隐藏、长按（桌面悬停/聚焦）展开且长按不误触跳转，隐藏/恢复不改变健康统计。
 
 仓库校验命令（repo-kit 机器层）见 [`docs/usage.md`](docs/usage.md)。
 

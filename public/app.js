@@ -501,7 +501,7 @@
     el.textContent = [state.storageSummary, state.toolSummary].filter(Boolean).join(" · ") || "运行环境 · 工具";
   }
 
-  // 硬盘：每个挂载点分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
+  // 外挂硬盘：每块宿主机外挂盘分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
   function renderStorage(rawStorage, errorMessage) {
     const list = Array.isArray(rawStorage) ? rawStorage.filter(Boolean) : [];
     const mountsEl = $("diskMounts");
@@ -509,14 +509,14 @@
     if (errorMessage) {
       setState("diskState", "加载失败", "bad");
       mountsEl.innerHTML = `<div class="disk-mount bad"><div class="disk-mount-empty">${esc(errorMessage)}</div></div>`;
-      state.storageSummary = "硬盘读取失败";
+      state.storageSummary = "外挂硬盘读取失败";
       updateMoreSummary();
       return;
     }
     if (!list.length) {
-      setState("diskState", "等待", "idle");
-      mountsEl.innerHTML = `<div class="disk-mount"><div class="disk-mount-empty">等待读取</div></div>`;
-      state.storageSummary = "";
+      setState("diskState", "未发现", "idle");
+      mountsEl.innerHTML = `<div class="disk-mount"><div class="disk-mount-empty">未发现外挂硬盘</div></div>`;
+      state.storageSummary = "未发现外挂硬盘";
       updateMoreSummary();
       return;
     }
@@ -547,8 +547,8 @@
       </div>`;
     }).join("");
     state.storageSummary = failed.length
-      ? `硬盘 ${okList.length}/${list.length} 正常`
-      : `硬盘 ${okList.length} 个挂载点健康`;
+      ? `外挂硬盘 ${okList.length}/${list.length} 正常`
+      : `外挂硬盘 ${okList.length} 块健康`;
     updateMoreSummary();
   }
 

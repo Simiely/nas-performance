@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## v1.3.0 — 2026-12-26
+
+### 新增与变更
+
+- **硬盘卡改为宿主机外挂硬盘**：不再显示容器内 `/app/tools`、`/app/data` 两个目录；改为经只读 host sidecar 采集宿主机 `/mnt/usb*` 外挂盘挂载点，按实际容量显示「16T 外挂硬盘 `/mnt/usb2`」「4T 外挂硬盘 `/mnt/usb1`」及各自使用率、`已用 x / 共 y` 与容量条；标题改为「外挂硬盘」。
+- **外挂盘采集扩展**：`net-exporter.mjs` 的 Unix socket 新增 `GET /disks`，读取 `/host/mnt` 下由 `/proc/self/mounts` 确认的 `usb*` 挂载点；未挂载的同名目录返回 `ok:false / 未挂载`，内部盘（如 `/mnt/locadocker`）自动忽略；`nas-net-collector` 需只读挂载 `/mnt:/host/mnt:ro`。
+- **提醒口径同步**：`/api/metrics` 的 `storage[]` 改由外挂盘列表生成，`storage:unavailable:<key>` / `storage:high:<key>` 对应外挂盘（如 `usb2` / `usb1`）；采集器不可用时返回外挂硬盘读取失败项，不回退到容器目录。
+- **容量只在打开页面读取一次**：`GET /api/storage` 每次调用实时读取外挂盘容量，页面仅在初始化请求一次，不随 2 秒轮询刷新；「更多指标」摘要更新为 `外挂硬盘 N 块健康 · 工具 x/y`。
+
+### 接口与测试
+
+- `GET /api/storage` 返回 `storage[]` 字段不变：`{key,label,path,ok,totalBytes,usedBytes,freeBytes,usagePct,error?}`；外挂盘 `key` 为挂载点目录名（`usb2`、`usb1`），`label` 按容量生成（`16T 外挂硬盘` / `4T 外挂硬盘`）。
+- `test/api.test.mjs`：覆盖 `/api/storage` 仅返回外挂盘、标签/路径/容量字段、部分未挂载生成 `storage:unavailable:usb1`、采集器不可用回退为 `host` 失败项；新增 `net-exporter.mjs` 外挂盘发现/内部盘过滤/未挂载目录单测。
+- Chromium Headless 验收：320/360/390/1440 无横向溢出、无 <11px 文本；外挂硬盘卡两行（16T/4T）显示正常，不出现「工具目录/数据目录」，`/api/storage` 打开页面仅 1 次请求；未挂载/采集器失败态显示「部分异常/加载失败」与错误原因。
+
 ## v1.2.0 — 2026-12-26
 
 ### 新增与变更

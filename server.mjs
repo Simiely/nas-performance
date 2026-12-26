@@ -1,5 +1,5 @@
 // nas-performance/server.mjs - NAS 性能监控 app 后端（零依赖）
-// 路由：GET /health | GET /api/metrics | GET / | GET /index.html | GET /style.css | GET /app.js | POST /api/notices/* | POST /api/docker/hide|unhide
+// 路由：GET /health | GET /api/metrics | GET /api/storage | GET / | GET /index.html | GET /style.css | GET /app.js | POST /api/notices/* | POST /api/docker/hide|unhide
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,7 +12,6 @@ const PORT = parseInt(process.argv[2] || process.env.PORT || "8140", 10);
 const TC_PORT = process.env.TC_PORT || process.env.TOOLS_CENTER_PORT || "8080";
 const TC_API_URL = process.env.TC_API_URL || `http://127.0.0.1:${TC_PORT}/api/tools`;
 const TC_VERSION_URL = process.env.TC_VERSION_URL || `http://127.0.0.1:${TC_PORT}/api/version`;
-const TOOLS_PATH = process.env.TOOLS_DIR || "/app/tools";
 const DATA_PATH = process.env.DATA_DIR || "/app/data";
 const DOCKER_PROXY_URL = (() => {
   const raw = process.env.DOCKER_PROXY_URL;
@@ -160,39 +159,53 @@ function readUptimeSec() {
   return os.uptime();
 }
 
-/* ------------------------- Storage ------------------------- */
-function statStorage(key, label, target) {
+/* ------------------------- Storage (host external disks) ------------------------- */
+function formatDiskLabel(totalBytes, key) {
+  const bytes = Number(totalBytes) || 0;
+  if (bytes >= 1e12) return `${Math.round(bytes / 1e12)}T 外挂硬盘`;
+  if (bytes >= 1e9) return `${Math.round(bytes / 1e9)}G 外挂硬盘`;
+  return key === "host" ? "外挂硬盘" : `${key} 外挂硬盘`;
+}
+function normalizeHostDisk(disk) {
+  const ok = disk && disk.ok !== false;
+  const key = String((disk && disk.key) || "disk").replace(/[^A-Za-z0-9_.-]/g, "_") || "disk";
+  const totalBytes = Math.max(0, Number(disk && disk.totalBytes) || 0);
+  const usedBytes = Math.max(0, Number(disk && disk.usedBytes) || 0);
+  const freeBytes = Math.max(0, Number(disk && disk.freeBytes) || 0);
+  const rawPct = Number(disk && disk.usagePct);
+  const usagePct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+  const out = {
+    key,
+    label: formatDiskLabel(totalBytes, key),
+    path: String((disk && disk.path) || ""),
+    ok,
+    totalBytes: ok ? totalBytes : 0,
+    usedBytes: ok ? usedBytes : 0,
+    freeBytes: ok ? freeBytes : 0,
+    usagePct: ok ? usagePct : 0,
+  };
+  if (!ok) out.error = String((disk && disk.error) || "外挂硬盘不可读");
+  return out;
+}
+async function readStorage() {
   try {
-    const s = fs.statfsSync(target);
-    const bsize = Number(s.bsize) || 4096;
-    const totalBytes = Number(s.blocks) * bsize;
-    const freeBytes = Number(s.bavail) * bsize;
-    const usedBytes = Math.max(0, totalBytes - Number(s.bfree) * bsize);
-    // 与 df 一致：使用率 = used / (used + 可用)
-    const denom = usedBytes + freeBytes;
-    return {
-      key, label, path: target, ok: true,
-      totalBytes, usedBytes, freeBytes,
-      usagePct: denom > 0 ? Math.max(0, Math.min(100, (usedBytes / denom) * 100)) : 0,
-    };
-  } catch (e) {
-    return { key, label, path: target, ok: false, error: e.message || String(e), totalBytes: 0, usedBytes: 0, freeBytes: 0, usagePct: 0 };
+    const data = await fetchHostSocket("/disks");
+    const disks = Array.isArray(data.disks) ? data.disks : [];
+    return disks.map(normalizeHostDisk);
+  } catch (err) {
+    return [{
+      key: "host", label: "外挂硬盘", path: "/mnt", ok: false,
+      error: hostDisksErrorMessage(err), totalBytes: 0, usedBytes: 0, freeBytes: 0, usagePct: 0,
+    }];
   }
 }
-function readStorage() {
-  return [
-    statStorage("tools", "工具目录", TOOLS_PATH),
-    statStorage("data", "数据目录", DATA_PATH),
-  ];
-}
 
-
-/* ------------------------- Network (router WAN) ------------------------- */
-function fetchHostNet() {
+/* ------------------------- Host sidecar (/net, /disks) ------------------------- */
+function fetchHostSocket(reqPath) {
   return new Promise((resolve, reject) => {
     const req = http.request({
       socketPath: HOST_NET_SOCKET,
-      path: "/net",
+      path: reqPath,
       method: "GET",
       headers: { accept: "application/json" },
       timeout: 1500,
@@ -201,13 +214,13 @@ function fetchHostNet() {
       res.setEncoding("utf8");
       res.on("data", (chunk) => {
         raw += chunk;
-        if (raw.length > 65536) req.destroy(new Error("WAN 采集器响应过大"));
+        if (raw.length > 65536) req.destroy(new Error("采集器响应过大"));
       });
       res.on("end", () => {
         let parsed = null;
         try { parsed = JSON.parse(raw); } catch {}
         if (res.statusCode !== 200 || !parsed || parsed.ok === false || parsed.available === false) {
-          const err = new Error((parsed && parsed.error) || "WAN 采集器返回异常");
+          const err = new Error((parsed && parsed.error) || "采集器返回异常");
           err.statusCode = res.statusCode;
           return reject(err);
         }
@@ -219,14 +232,26 @@ function fetchHostNet() {
     req.end();
   });
 }
+function fetchHostNet() {
+  return fetchHostSocket("/net");
+}
 function hostNetErrorMessage(err) {
   const code = err && err.code;
   const msg = String(err && err.message ? err.message : "");
   if (msg === "timeout") return "WAN 采集器响应超时";
   if (code === "ENOENT" || code === "ECONNREFUSED") return "WAN 采集器未连接（请确认 nas-net-collector 已启动）";
-  if (msg === "WAN 采集器返回异常" || msg === "WAN 采集器响应过大") return msg;
+  if (msg === "采集器返回异常" || msg === "采集器响应过大") return msg;
   if (/WAN|接口|采集器/.test(msg)) return msg;
   return "无法读取 WAN 流量";
+}
+function hostDisksErrorMessage(err) {
+  const code = err && err.code;
+  const msg = String(err && err.message ? err.message : "");
+  if (msg === "timeout") return "外挂硬盘采集器响应超时";
+  if (code === "ENOENT" || code === "ECONNREFUSED") return "外挂硬盘采集器未连接（请确认 nas-net-collector 已启动）";
+  if (msg === "采集器响应过大") return "外挂硬盘采集器响应过大";
+  if (/外挂硬盘|宿主机|采集器/.test(msg)) return msg;
+  return "无法读取外挂硬盘信息";
 }
 let netPrev = null;
 async function sampleNetwork() {
@@ -784,9 +809,8 @@ async function getMetrics() {
   metricsCache.promise = (async () => {
     const cpu = sampleCpu();
     const memory = readMemory();
-    const storage = readStorage();
     const thermal = readThermal();
-    const [network, tools, ver, docker] = await Promise.all([sampleNetwork(), collectTools(), fetchJson(TC_VERSION_URL), getDocker()]);
+    const [storage, network, tools, ver, docker] = await Promise.all([readStorage(), sampleNetwork(), collectTools(), fetchJson(TC_VERSION_URL), getDocker()]);
     const ignoredIds = readIgnoredNoticeIds();
     const ignoredSet = new Set(ignoredIds);
     const hiddenContainers = readHiddenContainerNames();
@@ -834,7 +858,7 @@ async function getMetrics() {
         network.available
           ? `网络统计路由器 WAN 口（${network.interface}）实时出入流量，由宿主机网络命名空间只读采集`
           : `WAN 流量暂不可用：${network.error || "采集器未连接"}`,
-        "温度取容器可见 thermal / hwmon 最高值；硬盘 SMART 需宿主机权限",
+        "温度取容器可见 thermal / hwmon 最高值；外挂硬盘容量由宿主机只读 sidecar 采集 /mnt/usb* 挂载点，SMART 需宿主机权限",
       ],
     };
     metricsCache.at = Date.now();
@@ -868,8 +892,8 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, data, req.method);
       }
       if (p === "/api/storage") {
-        // 硬盘容量：每次打开页面请求一次，不随 2 秒轮询刷新
-        return sendJson(res, 200, { ok: true, ts: Date.now(), storage: readStorage() }, req.method);
+        // 外挂硬盘容量：每次打开页面请求一次，不随 2 秒轮询刷新
+        return sendJson(res, 200, { ok: true, ts: Date.now(), storage: await readStorage() }, req.method);
       }
       const file = FILE_MAP[p];
       if (file) {

@@ -3,15 +3,15 @@
 ## 项目概览
 
 - 目标读者：维护 NAS 性能监控应用的后继开发者，以及接手排查指标/部署问题的 AI。
-- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、硬盘挂载加载状态、CPU/内存趋势与可排序/隐藏的全部 Docker 容器；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复。
-- 不做什么：不提供命令执行、文件写入（除界面状态：提醒忽略/恢复与容器隐藏/显示的 JSON）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据；硬盘卡只判断挂载点是否加载成功，不宣称物理硬盘健康。
+- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用、CPU/内存趋势与可排序/隐藏的全部 Docker 容器；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复。
+- 不做什么：不提供命令执行、文件写入（除界面状态：提醒忽略/恢复与容器隐藏/显示的 JSON）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据；外挂硬盘卡只判断挂载点是否加载成功，不宣称物理硬盘健康，也不展示容器 `/app/tools`、`/app/data` 目录。
 
 ## 架构说明
 
 ```text
 nas-performance/
 ├── server.mjs           # HTTP 路由 / 指标采集 / 静态资源分发 / 提醒忽略与容器隐藏持久化
-├── net-exporter.mjs     # host 网络只读 sidecar：读取默认路由接口 /proc/net/dev，写 Unix socket
+├── net-exporter.mjs     # host 网络只读 sidecar：WAN /proc/net/dev + 宿主机外挂盘 /mnt/usb*，写 Unix socket
 ├── public/              # 原生 HTML/CSS/JS + Canvas 前端
 ├── test/api.test.mjs    # node:test 后端接口与持久化测试
 ├── manifest.json        # Tools Center V2 工具声明（runtime: node，port: 8100）
@@ -23,9 +23,9 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、核心磁贴、网络/温度、硬盘加载状态、趋势图与可排序/隐藏的 Docker 列表。
-2. `server.mjs` 在收到请求时按需采集 `/proc`、`statfs`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 WAN Unix socket `/app/data/host-net.sock`；进程内没有后台定时采样。
-3. WAN 数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：只读 `/proc/net/dev` 与 `/proc/net/route`，按默认路由识别 WAN 口（可用 `WAN_IFACE` 覆盖），经共享数据卷的 Unix socket 响应请求；采集器不可用时显示「WAN 不可用」，不回退容器网卡。
+1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、核心磁贴、网络/温度、外挂硬盘卡、趋势图与可排序/隐藏的 Docker 列表。
+2. `server.mjs` 在收到请求时按需采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
+3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
 5. 提醒列表由 `server.mjs` 根据指标汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 持久化到 `DATA_DIR/hidden-containers.json`，仅影响页面列表展示，不影响 Docker 健康统计与提醒；排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
 
@@ -71,21 +71,30 @@ nas-performance/
 
 ### 问题：Docker 容器太多/太吵，需要隐藏与排序；硬盘信息该显示什么
 
-**TL;DR**：容器隐藏是界面偏好而非监控口径，持久化到 `DATA_DIR/hidden-containers.json` 且不影响健康统计/提醒；排序是纯前端偏好存 `localStorage`；硬盘只展示 `/app/tools`、`/app/data` 挂载点是否加载成功与容量，不伪造 SMART。
+**TL;DR**：容器隐藏是界面偏好而非监控口径，持久化到 `DATA_DIR/hidden-containers.json` 且不影响健康统计/提醒；排序是纯前端偏好存 `localStorage`；外挂硬盘只展示宿主机 `/mnt/usb*` 挂载点是否加载成功与容量，不伪造 SMART，也不展示容器 `/app/tools`、`/app/data` 目录。
 
 - 问题：全部 Docker 容器常驻时列表过长，重要容器被淹没；容器隐藏若影响健康统计会让总览数字失真；容器内无法读取物理硬盘 SMART，用户只需要知道硬盘挂载有没有正确加载。
 - 根因：界面展示偏好与监控口径没有分层；Docker 只读代理可拿到容器状态但拿不到宿主机物理盘设备；`fs.statfsSync` 只能证明挂载点可读及容量。
-- 解决：Docker 列表提供「异常优先 / CPU 占用 / 内存占用 / 名称」排序；每行提供 44px 眼睛按钮隐藏容器，`POST /api/docker/hide|unhide` 原子写入 `hidden-containers.json`（名称校验 `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`，最多 200 个），「已隐藏 N」展开可恢复单个或 `all:true` 全部；隐藏仅过滤列表，`docker.total/running/unhealthy` 与提醒仍按全部容器统计。硬盘卡依据 `storage[].ok` 显示「已加载/部分异常/加载失败」，失败时生成 `storage:unavailable:<key>`；SMART 保持「需宿主权限」说明。
+- 解决：Docker 列表提供「异常优先 / CPU 占用 / 内存占用 / 名称」排序；每行提供 44px 眼睛按钮隐藏容器，`POST /api/docker/hide|unhide` 原子写入 `hidden-containers.json`（名称校验 `[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`，最多 200 个），「已隐藏 N」展开可恢复单个或 `all:true` 全部；隐藏仅过滤列表，`docker.total/running/unhealthy` 与提醒仍按全部容器统计。外挂硬盘卡依据 `storage[].ok` 显示「健康/部分异常/加载失败」，失败时生成 `storage:unavailable:<key>`；SMART 保持「需宿主权限」说明。
 - 预防：不要把隐藏列表用于告警屏蔽（忽略提醒才是持久化静音路径）；新增写接口必须限制 body 校验、原子写与数量上限；不要用 `statfs.ok` 推断物理盘健康。
 
 ### 问题：隐藏按钮一直显示太吵；硬盘卡看不到每个挂载点占用了多少；硬盘容量不需要实时刷新
 
 **TL;DR**：Docker 行尾隐藏按钮默认收起（触屏长按容器行 460ms / 桌面悬停 / 键盘聚焦展开）；硬盘卡按挂载点分别展示健康状态与 `已用 / 共` 容量；容量只在页面打开时调用一次 `GET /api/storage`，不进 2 秒轮询。
 
-- 问题：每行常驻眼睛按钮让列表显得杂乱；硬盘卡只显示主挂载点总量，看不出 `/app/tools` 与 `/app/data` 各自身份与占用；`statfs` 容量变化很慢，随 2 秒轮询刷新没有意义。
+- 问题：每行常驻眼睛按钮让列表显得杂乱；硬盘卡只显示挂载点总量，看不出各自身份与占用；`statfs` 容量变化很慢，随 2 秒轮询刷新没有意义。
 - 根因：界面把低频变化的容量信息与高频实时指标混在同一个 `/api/metrics` 轮询链路里；行内按钮缺少渐进披露。
 - 解决：新增 `GET /api/storage`（`storage[].label` 为纯名称，`path` 单独返回），前端 `loadStorage()` 只在初始化调用一次；硬盘卡按挂载点渲染状态点、名称、路径、使用率、`已用 / 共` 与独立容量条，全部正常显示「健康」，失败挂载点标红「未加载」。隐藏按钮默认 `width:0; opacity:0; pointer-events:none`，`initDockerLongPress()` 长按展开并抑制抬手 `click`，重绘按 `state.revealedDocker` 保持展开、恢复按钮焦点。
 - 预防：慢变化数据走一次性接口而不是轮询接口；渐进披露控件要处理滚动取消、长按误触点击与 2 秒重绘丢状态；不要用 `title`/悬停作为触屏唯一入口（长按 + 桌面悬停 + 键盘聚焦三路都要可用）。
+
+### 问题：硬盘卡显示成容器目录且容量不对，应展示 16T / 4T 外挂硬盘
+
+**TL;DR**：容器只能看到 `/app/tools` 与 `/app/data`（同一块内部 NVMe 卷的两个挂载点），看不到宿主机外挂盘；改为 host sidecar 只读挂载 `/mnt:/host/mnt:ro`，从挂载表识别 `/mnt/usb*` 外挂盘并按容量生成标签，主容器只消费 socket 结果。
+
+- 问题：NAS 实际外挂硬盘为 `/mnt/usb2`（16T）与 `/mnt/usb1`（4T），但硬盘卡显示「工具目录 `/app/tools`」「数据目录 `/app/data`」且两者容量都是 466 GB 内部 NVMe，不是用户关心的外挂盘。
+- 根因：`server.mjs` 直接对容器内目录 `fs.statfsSync()`；容器挂载命名空间看不到宿主机 `/mnt/usb1`、`/mnt/usb2`，且两个目录同属 `/mnt/locadocker` 内部盘。
+- 解决：`net-exporter.mjs` 新增 `GET /disks`：读取 `/proc/self/mounts` 中 `/host/mnt` 下匹配 `HOST_DISK_NAME_RE`（默认 `^usb`）的挂载点并 `statfs`，自动忽略 `/mnt/locadocker`；未挂载同名目录返回 `ok:false / 未挂载`。`server.mjs` 的 `readStorage()` 改为异步请求 sidecar，按容量生成 `16T 外挂硬盘` / `4T 外挂硬盘` 标签；采集器不可用返回 `key:"host"` 失败项，不回退容器目录。`nas-net-collector` 需在 compose 增加 `- /mnt:/host/mnt:ro`。
+- 预防：容器内目录容量不能代表宿主机物理盘；任何需要宿主机挂载信息的指标都走 sidecar 只读接口；使用 `/proc/self/mounts` 验证真实挂载而不是仅凭目录存在判断；磁盘过滤默认只识别外挂 `usb*`，避免把 `/mnt/locadocker` 内部盘混入。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 
