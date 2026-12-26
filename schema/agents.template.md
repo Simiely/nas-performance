@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `1c2119a`）—— v1.8.4：Docker 弹层去掉底部灰色说明、排序改 Apple HIG 分段控件（窄屏四段等宽占满一行，每段 ≥44px）
+> 📌 **文档基线**：2026-12-26（提交 `a1ccd56`）—— v1.8.5：`manifest.json` 声明 `ai.read`（`metrics` → `/api/metrics`、`storage` → `/api/storage`，均 json）
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
