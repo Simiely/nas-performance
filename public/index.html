@@ -153,36 +153,17 @@
         </article>
       </section>
 
-      <!-- 次要指标默认折叠：两个子卡各占一个网格位置 -->
-      <details class="card more-panel" id="morePanel">
-        <summary class="more-summary-row">
-          <span class="panel-title">更多指标</span>
-          <span class="more-summary" id="moreSummary">运行环境 · 工具</span>
-          <span class="more-arrow" aria-hidden="true"></span>
-        </summary>
-        <div class="more-body">
-          <div class="more-grid">
-            <section class="subcard env-card">
-              <header class="subcard-head"><span>运行环境</span><span class="sub" id="runtime">--</span></header>
-              <dl class="kv">
-                <div><dt>处理器</dt><dd id="sysCpu">--</dd></div>
-                <div><dt>核心 / 负载</dt><dd><span id="cores">--</span> 核 · <span id="loadDetail">--</span></dd></div>
-                <div><dt>运行时</dt><dd><span id="sysNode">--</span> · Tools Center <span id="sysTcVersion">--</span></dd></div>
-                <div><dt>内存视图</dt><dd id="sysMem">--</dd></div>
-                <div><dt>硬盘 SMART</dt><dd class="muted" id="smartReason">需宿主权限</dd></div>
-              </dl>
-            </section>
-
-            <section class="subcard tools-card">
-              <header class="subcard-head">
-                <span>Tools Center 工具</span>
-                <span class="sub"><b id="toolOnline">--</b> / <span id="toolTotal">--</span> 在线</span>
-              </header>
-              <div id="toolList" class="tool-list compact-tools"><div class="empty">等待数据</div></div>
-            </section>
-          </div>
-        </div>
-      </details>
+      <!-- 更多信息：小方形卡片，点击打开居中弹窗查看运行环境与 Tools Center 工具 -->
+      <div class="more-row">
+        <button class="card tile tile-action more-tile" id="moreTile" type="button" aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false">
+          <span class="tile-head">
+            <span class="tile-label">更多信息</span>
+            <span class="chevron more-tile-arrow" aria-hidden="true"></span>
+          </span>
+          <span class="more-tile-summary" id="moreSummary">运行环境 · 工具</span>
+          <span class="tile-sub more-tile-hint">点击查看</span>
+        </button>
+      </div>
     </main>
   </div>
 
@@ -270,6 +251,44 @@
         <div class="hidden-docker-list" id="hiddenDockerList" hidden></div>
         <div id="dockerList" class="tool-list"><div class="empty">等待数据</div></div>
         <div class="panel-note" id="dockerNote">通过只读 Docker 代理读取全部容器状态与资源占用</div>
+      </div>
+    </section>
+  </div>
+
+
+  <!-- 更多信息弹窗：运行环境与 Tools Center 工具 -->
+  <div class="sheet-backdrop" id="moreSheet" hidden>
+    <section class="sheet more-sheet" role="dialog" aria-modal="true" aria-labelledby="moreSheetTitle">
+      <header class="sheet-head">
+        <div class="sheet-head-copy">
+          <h2 id="moreSheetTitle">更多信息</h2>
+          <p class="sheet-sub" id="moreSheetSub">运行环境 · Tools Center 工具</p>
+        </div>
+        <button class="icon-btn sheet-close" id="moreCloseBtn" type="button" aria-label="关闭更多信息">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="more-sheet-body">
+        <div class="more-grid">
+          <section class="subcard env-card">
+            <header class="subcard-head"><span>运行环境</span><span class="sub" id="runtime">--</span></header>
+            <dl class="kv">
+              <div><dt>处理器</dt><dd id="sysCpu">--</dd></div>
+              <div><dt>核心 / 负载</dt><dd><span id="cores">--</span> 核 · <span id="loadDetail">--</span></dd></div>
+              <div><dt>运行时</dt><dd><span id="sysNode">--</span> · Tools Center <span id="sysTcVersion">--</span></dd></div>
+              <div><dt>内存视图</dt><dd id="sysMem">--</dd></div>
+              <div><dt>硬盘 SMART</dt><dd class="muted" id="smartReason">需宿主权限</dd></div>
+            </dl>
+          </section>
+
+          <section class="subcard tools-card">
+            <header class="subcard-head">
+              <span>Tools Center 工具</span>
+              <span class="sub"><b id="toolOnline">--</b> / <span id="toolTotal">--</span> 在线</span>
+            </header>
+            <div id="toolList" class="tool-list compact-tools"><div class="empty">等待数据</div></div>
+          </section>
+        </div>
       </div>
     </section>
   </div>

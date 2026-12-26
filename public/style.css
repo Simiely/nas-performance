@@ -249,7 +249,7 @@ a { -webkit-tap-highlight-color: transparent; }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.icon-btn:focus-visible, .tool-row:focus-visible, .more-summary-row:focus-visible, .notice-launcher:focus-visible, .row-hide-btn:focus-visible, .hidden-toggle:focus-visible, .unhide-btn:focus-visible, .hidden-all-btn:focus-visible, .notice-ignore:focus-visible, .notice-restore:focus-visible, .sort-select-wrap select:focus-visible { border-radius: 14px; }
+.icon-btn:focus-visible, .tool-row:focus-visible, .more-tile:focus-visible, .notice-launcher:focus-visible, .row-hide-btn:focus-visible, .hidden-toggle:focus-visible, .unhide-btn:focus-visible, .hidden-all-btn:focus-visible, .notice-ignore:focus-visible, .notice-restore:focus-visible, .sort-select-wrap select:focus-visible { border-radius: 14px; }
 
 /* ---------- alert banner ---------- */
 .alert-bar {
@@ -1234,7 +1234,7 @@ a.tool-row:active { opacity: 0.6; transform: scale(0.995); }
   background: var(--surface);
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
-  animation: sheet-rise 0.22s cubic-bezier(0.25, 0.8, 0.25, 1);
+  animation: sheet-pop 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 .sheet-head {
   display: flex;
@@ -1387,8 +1387,8 @@ body.sheet-open { overflow: hidden; }
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes sheet-rise {
-  from { opacity: 0.75; transform: translateY(14px); }
+@keyframes sheet-pop {
+  from { opacity: 0.72; transform: scale(0.96); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1475,58 +1475,51 @@ body.sheet-open { overflow: hidden; }
 }
 .docker-sheet-body .panel-note { margin-bottom: 6px; }
 
-/* ---------- more metrics (collapsed by default) ---------- */
-.more-panel {
-  padding: 0;
-  overflow: hidden;
-}
-.more-summary-row {
+/* ---------- more info square tile + modal ---------- */
+.more-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 0 18px;
-  list-style: none;
-  cursor: pointer;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.15s;
 }
-.more-summary-row::-webkit-details-marker { display: none; }
-.more-summary-row:hover { background: rgba(255, 255, 255, 0.025); }
-.more-summary-row:active { background: rgba(255, 255, 255, 0.05); }
-.more-summary-row .panel-title { flex: 0 0 auto; }
-.more-summary {
-  margin-left: auto;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--tertiary);
-  white-space: nowrap;
+.more-row .more-tile {
+  width: 168px;
+  flex: 0 0 auto;
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 15px 15px 13px;
+}
+.more-tile .tile-head { margin-bottom: 10px; }
+.more-tile-arrow { margin-top: -3px; }
+.more-tile-summary {
+  margin-top: auto;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--label);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.more-arrow {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  margin: -3px 2px 0 4px;
-  border-right: 1.6px solid rgba(235, 235, 245, 0.38);
-  border-bottom: 1.6px solid rgba(235, 235, 245, 0.38);
-  transform: rotate(45deg);
-  transition: transform 0.24s cubic-bezier(0.25, 0.8, 0.25, 1), margin 0.24s;
+.more-tile .more-tile-hint {
+  margin-top: 5px;
+  padding-top: 0;
+  color: var(--tertiary);
 }
-details[open] .more-arrow {
-  transform: rotate(225deg);
-  margin-top: 4px;
+.more-sheet { max-width: 720px; }
+.more-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 18px 18px;
 }
-.more-body { padding: 0 18px 18px; }
 .more-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid var(--separator);
 }
 .subcard {
   min-width: 0;
@@ -1696,14 +1689,12 @@ details[open] .more-arrow {
   .notice-mobile-btn .mobile-badge[hidden] { display: none; }
   .notice-item { gap: 8px; padding: 9px 0; }
   .notice-ignore { min-width: 52px; padding: 0 10px; }
-  .sheet-backdrop { align-items: flex-end; padding: 0; }
+  .sheet-backdrop { align-items: center; justify-content: center; padding: 16px; }
   .sheet {
-    max-width: none;
+    max-width: 520px;
     width: 100%;
     max-height: 82dvh;
-    border-radius: 22px 22px 0 0;
-    border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 22px;
   }
   .sheet-head { padding: 16px 16px 8px; }
   .sheet-head h2 { font-size: 17px; }
@@ -1725,7 +1716,8 @@ details[open] .more-arrow {
   .panel { padding: 14px 15px; }
   .panel-head { margin-bottom: 4px; gap: 8px; }
   .docker-toolbar { padding: 0 16px; }
-  .docker-sheet { width: 100%; max-width: none; height: auto; max-height: 88dvh; border-radius: 22px 22px 0 0; }
+  .docker-sheet { width: 100%; max-width: 620px; height: auto; max-height: 82dvh; border-radius: 22px; }
+  .more-sheet { max-width: 620px; }
   .docker-sheet .sheet-head { padding-left: 16px; padding-right: 16px; }
   .docker-sheet-body { padding: 0 16px 6px; }
   .trend-sheet .sheet-head { padding-left: 16px; padding-right: 16px; }
@@ -1748,11 +1740,12 @@ details[open] .more-arrow {
   .chart-wrap { height: 190px; min-height: 190px; margin-top: 6px; }
   .chart-foot { margin-top: 5px; font-size: 11px; gap: 6px; }
 
-  /* 更多指标 */
-  .more-summary-row { min-height: 52px; padding: 0 15px; gap: 8px; }
-  .more-summary { font-size: 12px; }
-  .more-body { padding: 0 15px 15px; }
-  .more-grid { grid-template-columns: 1fr; gap: 10px; padding-top: 12px; }
+  /* 更多信息正方形卡片与弹窗 */
+  .more-row .more-tile { width: 132px; padding: 13px 12px 12px; }
+  .more-tile-summary { font-size: 12.5px; }
+  .more-tile .more-tile-hint { font-size: 11.5px; }
+  .more-sheet-body { padding: 2px 16px 16px; }
+  .more-grid { grid-template-columns: 1fr; gap: 10px; }
   .subcard { padding: 12px 13px; }
   .subcard-head { margin-bottom: 7px; font-size: 13px; }
   .subcard-head .sub { font-size: 11.5px; }
@@ -1803,9 +1796,9 @@ details[open] .more-arrow {
   .trend-stats { gap: 9px; }
   .trend-stats b { font-size: 12.5px; }
   .chart-foot { font-size: 11px; }
-  .more-summary-row { padding: 0 13px; }
-  .more-summary { font-size: 11.5px; }
-  .more-body { padding: 0 13px 13px; }
+  .more-row .more-tile { width: 124px; padding: 12px 11px 11px; }
+  .more-tile-summary { font-size: 12px; }
+  .more-sheet-body { padding: 2px 13px 13px; }
   .subcard { padding: 11px 12px; }
   .kv dd { max-width: 64%; }
 }

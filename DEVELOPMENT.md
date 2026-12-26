@@ -3,7 +3,7 @@
 ## 项目概览
 
 - 目标读者：维护 NAS 性能监控应用的后继开发者，以及接手排查指标/部署问题的 AI。
-- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用；CPU/内存趋势与可排序/隐藏的全部 Docker 容器通过点击磁贴打开弹层；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复。
+- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用；CPU/内存趋势与可排序/隐藏的全部 Docker 容器通过点击磁贴打开弹层；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复；运行环境与 Tools Center 工具收进小方形「更多信息」卡片打开的弹窗；所有弹窗在移动端与桌面端均居中显示。
 - 不做什么：不提供命令执行、文件写入（除界面状态：提醒忽略/恢复与容器隐藏/显示的 JSON）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据；外挂硬盘卡只判断挂载点是否加载成功，不宣称物理硬盘健康，也不展示容器 `/app/tools`、`/app/data` 目录。
 
 ## 架构说明
@@ -23,7 +23,7 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络/外挂硬盘/温度单格卡片，以及点击 CPU/内存/Docker 磁贴打开的弹层。
+1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络/外挂硬盘/温度单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
 2. `server.mjs` 在收到请求时按需采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
 3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
@@ -122,6 +122,15 @@ nas-performance/
 - 根因：`.status-grid` 使用 `grid-template-areas` 让硬盘卡 `disk disk` 跨两列，`.more-grid` 给 `.env-card, .tools-card` 设置 `grid-column: 1 / -1`；趋势图与 Docker 列表作为主布局 `.main-grid` 常驻 DOM。
 - 解决：`.status-grid` 改为 `repeat(3, minmax(0,1fr))`（≤900px 单列，顺序网络 → 硬盘 → 温度）；`.more-grid` 保持两列但删除 `grid-column: 1 / -1`，移动端单列。移除主页面 `.main-grid`，CPU/内存与 Docker 磁贴改为 `<button>` 打开 `#trendSheet` / `#dockerSheet`；趋势弹层用单指标 Canvas 绘制当前/平均/最高/最低与 60 点曲线，点击 `#trendSheet` 任意位置触发 `closeTrendSheet()`；Docker 弹层保留原列表、排序、已隐藏恢复与长按隐藏，仅遮罩/关闭按钮/Esc 关闭；两者共用 `sheetFocusables` / `trapSheetTab` / `syncSheetBodyLock`。
 - 预防：新增卡片必须落在单格网格内，不要用 `grid-column: 1 / -1` 或跨列 `grid-area`；新增详情面板优先按弹层渐进披露，避免主页面常驻长列表；弹层需分别处理「点击内容是否关闭」并回归 `sheet-open`、焦点回退与 2 秒轮询重绘。
+
+### 问题：弹窗从底部升起，更多信息折叠条占满整行
+
+**TL;DR**：所有弹窗统一为居中 dialog（移动端不再贴底）；全宽「更多指标」`<details>` 改为小方形「更多信息」卡片，点击打开居中弹窗展示运行环境与 Tools Center 工具。
+
+- 问题：移动端通知、趋势、Docker 弹层从屏幕底部弹出，视觉不统一；「更多指标」摘要条横跨整行，与单格卡片布局不协调且占纵向空间。
+- 根因：移动端媒体查询把 `.sheet-backdrop` 设为 `align-items:flex-end; padding:0` 并给 `.sheet` 顶部圆角贴底；更多指标仍使用 `<details>` 全宽折叠条。
+- 解决：删除移动端底部 sheet 覆盖，改为 `.sheet-backdrop { align-items:center; padding:16px }`，`.sheet` / `.docker-sheet` / `.more-sheet` 最大高度 82dvh、统一 22px 圆角，动画改为缩放淡入 `sheet-pop`。主页面用 `.more-row > #moreTile`（`button.tile.tile-action`，`aspect-ratio:1`）替代 `<details id="morePanel">`，保留 `#moreSummary` 两行摘要（`硬盘 N 块健康` / `工具 x/y`）；点击打开 `#moreSheet`，内容沿用 `.more-grid` 两个子卡（桌面两列、≤720px 单列），`.more-sheet-body` 独立滚动；`openMoreSheet()` / `closeMoreSheet()` 管理焦点与 `aria-expanded`，并加入 `syncSheetBodyLock()` 开放弹层列表。
+- 预防：新增弹层沿用同一居中 dialog 结构与 `sheetFocusables` / `trapSheetTab` / `syncSheetBodyLock`，不要为移动端单独写贴底 sheet；方形卡片宽度需用 `.more-row .more-tile` 提升优先级覆盖 `button.tile { width:100% }`，并在 320/360/390/1440 回归宽高相等与无溢出。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 

@@ -47,6 +47,7 @@
     noticeFocus: null,
     trendFocus: null,
     dockerFocus: null,
+    moreFocus: null,
     storageSummary: "",
     toolSummary: "",
     revealedDocker: null,
@@ -319,7 +320,7 @@
       .filter((el) => el.getClientRects().length > 0);
   }
   function syncSheetBodyLock() {
-    const anyOpen = ["noticeSheet", "trendSheet", "dockerSheet"].some((id) => {
+    const anyOpen = ["noticeSheet", "trendSheet", "dockerSheet", "moreSheet"].some((id) => {
       const el = $(id);
       return el && !el.hidden;
     });
@@ -547,7 +548,12 @@
   function updateMoreSummary() {
     const el = $("moreSummary");
     if (!el) return;
-    el.textContent = [state.storageSummary, state.toolSummary].filter(Boolean).join(" · ") || "运行环境 · 工具";
+    const lines = [state.storageSummary, state.toolSummary].filter(Boolean);
+    const flat = lines.length ? lines.join(" · ") : "运行环境 · 工具";
+    el.textContent = lines.length ? lines.join("\n") : "运行环境 · 工具";
+    el.title = flat;
+    const tile = $("moreTile");
+    if (tile) tile.setAttribute("aria-label", `更多信息：${flat}，点击查看`);
   }
 
   // 外挂硬盘：每块宿主机外挂盘分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
@@ -558,14 +564,14 @@
     if (errorMessage) {
       setState("diskState", "加载失败", "bad");
       mountsEl.innerHTML = `<div class="disk-mount bad"><div class="disk-mount-empty">${esc(errorMessage)}</div></div>`;
-      state.storageSummary = "外挂硬盘读取失败";
+      state.storageSummary = "硬盘读取失败";
       updateMoreSummary();
       return;
     }
     if (!list.length) {
       setState("diskState", "未发现", "idle");
       mountsEl.innerHTML = `<div class="disk-mount"><div class="disk-mount-empty">未发现外挂硬盘</div></div>`;
-      state.storageSummary = "未发现外挂硬盘";
+      state.storageSummary = "未发现硬盘";
       updateMoreSummary();
       return;
     }
@@ -596,8 +602,8 @@
       </div>`;
     }).join("");
     state.storageSummary = failed.length
-      ? `外挂硬盘 ${okList.length}/${list.length} 正常`
-      : `外挂硬盘 ${okList.length} 块健康`;
+      ? `硬盘 ${okList.length}/${list.length} 正常`
+      : `硬盘 ${okList.length} 块健康`;
     updateMoreSummary();
   }
 
@@ -900,6 +906,30 @@
     if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
   }
 
+  /* ------------------------- more sheet ------------------------- */
+  function openMoreSheet() {
+    const sheet = $("moreSheet");
+    if (!sheet || !sheet.hidden) return;
+    state.moreFocus = document.activeElement;
+    sheet.hidden = false;
+    $("moreTile").setAttribute("aria-expanded", "true");
+    syncSheetBodyLock();
+    requestAnimationFrame(() => {
+      const btn = $("moreCloseBtn");
+      if (btn) btn.focus({ preventScroll: true });
+    });
+  }
+  function closeMoreSheet() {
+    const sheet = $("moreSheet");
+    if (!sheet || sheet.hidden) return;
+    sheet.hidden = true;
+    $("moreTile").setAttribute("aria-expanded", "false");
+    syncSheetBodyLock();
+    const prev = state.moreFocus;
+    state.moreFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+  }
+
   /* ------------------------- chart drawing ------------------------- */
   function setupCanvas(canvas) {
     const w = Math.max(1, Math.floor(canvas.clientWidth || canvas.parentElement?.clientWidth || 320));
@@ -1196,6 +1226,14 @@
       if (ev.target === ev.currentTarget) closeDockerSheet();
     });
     $("dockerSheet").addEventListener("keydown", (ev) => trapSheetTab($("dockerSheet"), ev, closeDockerSheet));
+
+    // 更多信息方形卡片 → 运行环境与 Tools Center 工具弹窗
+    $("moreTile").addEventListener("click", openMoreSheet);
+    $("moreCloseBtn").addEventListener("click", closeMoreSheet);
+    $("moreSheet").addEventListener("click", (ev) => {
+      if (ev.target === ev.currentTarget) closeMoreSheet();
+    });
+    $("moreSheet").addEventListener("keydown", (ev) => trapSheetTab($("moreSheet"), ev, closeMoreSheet));
 
     $("dockerSort").value = state.dockerSort;
     $("dockerSort").addEventListener("change", (ev) => {
