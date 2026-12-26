@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `4b6a15b`）—— v1.8.1：底部「已部署工具」卡片与弹窗只展示 Tools Center 工具
+> 📌 **文档基线**：2026-12-26（提交 `c4e521b`）—— v1.8.2：已部署工具卡片用「静态 / 服务」两列大号数字分类计数
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
