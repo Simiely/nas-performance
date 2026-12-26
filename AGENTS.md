@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `2906dcb`）—— v1.7.0：零依赖模块化单体（shared 契约 / 后端分层 / 前端 ESM 拆分），界面与 API 语义不变
+> 📌 **文档基线**：2026-12-26（提交 `1c4268e`）—— v1.7.0：零依赖模块化单体（shared 契约 / 后端分层 / 前端 ESM 拆分），界面与 API 语义不变
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
