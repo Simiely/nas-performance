@@ -147,7 +147,7 @@ nas-performance/
 
 - 问题：v1.6.1 状态区三列时外挂硬盘卡内叠放两块盘，桌面「更多信息」仍是 168px 小方形，卡片尺寸不一致；移动端外挂硬盘整行而温度/更多信息半格，视觉层级不统一。
 - 根因：硬盘卡渲染为单个 `section.disk-panel` 内部 `disk-mounts` 列表，网格只有 3 列；更多信息按钮样式写死 `aspect-ratio:1` 与固定宽高。
-- 解决：`#diskCards` 改 `display: contents`，`renderStorage()` 每块盘输出独立 `article.card.panel.disk-panel`（标题 + 状态胶囊 + 大号使用率 + 已用/共 + 容量条）；`.shell`/顶部栏最大宽 1200px，桌面 `.status-grid` 四列等宽，≤900px 两列且只有 `.net-panel` 整行；`#moreTile` 直接作为网格项并与状态卡片同尺寸；统一 `--status-card-h`（158/132/124px），移动端硬盘卡隐藏路径与「剩余」副行。
+- 解决：不在网格中套中间容器（避免 `display: contents` 的无障碍树问题），`renderStorage()` 先移除旧 `.disk-panel` 再在 `#tempPanel` 前插入每块盘独立的 `article.card.panel.disk-panel`（标题 + 状态胶囊 + 大号使用率 + 已用/共 + 容量条）；`.shell`/顶部栏最大宽 1200px，桌面 `.status-grid` 四列等宽，≤900px 两列且只有 `.net-panel` 整行；`#moreTile` 直接作为网格项并与状态卡片同尺寸；统一 `--status-card-h`（158/132/124px）并设 `.status-grid { grid-auto-rows: 1fr }` 让所有行等高，移动端硬盘卡隐藏路径与「剩余」副行。
 - 预防：状态区新增/拆分卡片时按卡片数量调整列数，不把多块盘塞进一张卡；所有状态区卡片共用 `--status-card-h`，改布局需回归 320/360/390/768/1024/1440 的同宽同高与无溢出。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转

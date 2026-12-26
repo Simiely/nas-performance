@@ -122,18 +122,16 @@
           </div>
         </article>
 
-        <!-- 外挂硬盘：每块宿主机外挂盘单独一张卡片，显示健康状态与占用容量（打开页面时读取一次） -->
-        <section class="disk-cards" id="diskCards" aria-label="外挂硬盘状态">
-          <article class="card panel disk-panel">
-            <header class="panel-head">
-              <div class="disk-title"><h2 class="panel-title">外挂硬盘</h2></div>
-              <span class="state idle">等待</span>
-            </header>
-            <div class="disk-body"><div class="disk-err">等待读取</div></div>
-          </article>
-        </section>
+        <!-- 外挂硬盘：每块宿主机外挂盘单独一张卡片，直接作为 .status-grid 栅格子项由 renderStorage() 插入到温度卡之前（打开页面时读取一次） -->
+        <article class="card panel disk-panel">
+          <header class="panel-head">
+            <div class="disk-title"><h2 class="panel-title">外挂硬盘</h2></div>
+            <span class="state idle">等待</span>
+          </header>
+          <div class="disk-body"><div class="disk-err">等待读取</div></div>
+        </article>
 
-        <article class="card panel temp-panel">
+        <article class="card panel temp-panel" id="tempPanel">
           <header class="panel-head">
             <h2 class="panel-title">温度</h2>
             <span class="state idle" id="thermalState">等待</span>

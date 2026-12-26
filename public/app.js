@@ -569,29 +569,34 @@
   }
   function renderStorage(rawStorage, errorMessage) {
     const list = Array.isArray(rawStorage) ? rawStorage.filter(Boolean) : [];
-    const cardsEl = $("diskCards");
-    if (!cardsEl) return;
+    const gridEl = $("tempPanel")?.parentElement;
+    const tempEl = $("tempPanel");
+    if (!gridEl || !tempEl) return;
+    const setCards = (html) => {
+      gridEl.querySelectorAll(":scope > .disk-panel").forEach((el) => el.remove());
+      tempEl.insertAdjacentHTML("beforebegin", html);
+    };
     if (errorMessage) {
-      cardsEl.innerHTML = diskCardHtml({
+      setCards(diskCardHtml({
         label: "外挂硬盘", stateText: "加载失败", stateCls: "bad",
         body: `<div class="disk-err">${esc(errorMessage)}</div>`,
-      });
+      }));
       state.storageSummary = "硬盘读取失败";
       updateMoreSummary();
       return;
     }
     if (!list.length) {
-      cardsEl.innerHTML = diskCardHtml({
+      setCards(diskCardHtml({
         label: "外挂硬盘", stateText: "未发现", stateCls: "idle",
         body: `<div class="disk-err">未发现外挂硬盘</div>`,
-      });
+      }));
       state.storageSummary = "未发现硬盘";
       updateMoreSummary();
       return;
     }
     const okList = list.filter((x) => x.ok !== false);
     const failed = list.filter((x) => x.ok === false);
-    cardsEl.innerHTML = list.map((st) => {
+    setCards(list.map((st) => {
       const loaded = st.ok !== false;
       const label = String(st.label || st.key || "外挂硬盘");
       const mountPath = String(st.path || "");
@@ -614,7 +619,7 @@
           <div class="disk-meta">剩余 ${esc(free)}</div>
           <div class="bar"><i class="storage ${pctCls}" style="width:${pct.toFixed(1)}%"></i></div>`,
       });
-    }).join("");
+    }).join(""));
     state.storageSummary = failed.length
       ? `硬盘 ${okList.length}/${list.length} 正常`
       : `硬盘 ${okList.length} 块健康`;
