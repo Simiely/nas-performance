@@ -4,7 +4,7 @@
 
 - **移除弹窗底部「UI 补充信息」**：删除 `#dockerNote`（`.panel-note`）及 `public/js/views/docker-view.js` 返回的 `noteText` / `hiddenSuffix` / `missingStats`，`docker.js` 里两处 `setText($("dockerNote"))` 一并删除；只读代理口径说明只在展开「已隐藏 N」列表时以提示文案出现。
 - **排序控件改 Apple HIG 暗色分段控件**：`<select id="dockerSort">` 替换为 `.sort-seg`（`role="radiogroup"`，4 个 `input[type=radio]` 隐藏 + `span` 高亮，异常优先 / CPU / 内存 / 名称），支持点击、方向键切换与 `localStorage` 持久化；`docker.js` 新增 `syncDockerSort(available)` 同步选中与禁用态，代理不可用时四段 0.45 透明度禁用；`:focus-visible` 青绿描边作用在 radio 上。
-- **窄屏触控 ≥44×44px**：≤380px 时 `.sort-seg{flex:1 1 100%}`、`.sort-seg-item{flex:1 1 0}`（font 11.5px、padding 0 6px），四段等宽占满一行、「已隐藏 N」换到下一行右对齐，320/340/360 每段实测 60.5/65.5/70.5px 宽、44px 高；390 及以上单行高 50px。
+- **窄屏触控 ≥44×44px**：≤380px 时 `.sort-seg{flex:1 1 100%}`、`.sort-seg-item{flex:1 1 0}`（font 11.5px、padding 0 6px），四段等宽占满一行、「已隐藏 N」换到下一行右对齐，320/340/360 每段实测 60.5/65.5/70.5px 宽、44px 高；390 及以上单行高 50px；`.sort-seg-item span` 加 `min-width: 44px; flex: 1 1 auto`，确保 Windows 真实字体下「CPU」段也 ≥44px 宽。
 - **版本与文档**：版本号 1.8.4；同步 README / AGENTS / schema 模板 / DEVELOPMENT / docs/architecture；`npm run check` 50 files OK，`npm test` 18/18 通过；Playwright Mock 320/340/360/390/768/1024/1440 无横向溢出、无 <11px 文本、无小触控目标、无 JS 报错，排序点击/方向键/刷新持久化、隐藏列表展开/恢复与遮罩关闭均验证；代理不可用时四段 radio 全部禁用。
 
 ## v1.8.3 — 2026-12-26

@@ -760,6 +760,8 @@ button.tile {
 .sort-seg-item span {
   display: grid;
   place-items: center;
+  flex: 1 1 auto;
+  min-width: 44px; /* 真实字体（如 Windows Segoe UI）下「CPU」文字更窄，保证每段触控宽都 ≥44px */
   min-height: 44px;
   padding: 0 10px;
   border-radius: 11px;
