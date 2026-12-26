@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `7e3f5bb`）—— v1.2.0：硬盘卡按挂载点显示健康与占用（打开读一次）、Docker 隐藏按钮长按/悬停展开与文档同步
+> 📌 **文档基线**：2026-12-26（提交 `3aeb100`）—— v1.3.0：外挂硬盘卡改读宿主机 /mnt/usb*（16T/4T），不再显示容器目录；host sidecar 新增 /disks
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
