@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `3aeb100`）—— v1.3.0：外挂硬盘卡改读宿主机 /mnt/usb*（16T/4T），不再显示容器目录；host sidecar 新增 /disks
+> 📌 **文档基线**：2026-12-26（提交 `fddb6e3`）—— v1.4.0：移动端顶部压缩（值得注意收进顶部栏铃铛，44px 导航栏）、硬盘卡移到网络下方；隐藏容器不再高亮/提醒但保留原始计数
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
