@@ -1,4 +1,6 @@
-# NAS 性能监控（nas-performance）
+# nas-performance
+
+Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、Docker 容器列表与「值得注意」提醒**。
 
 ## 平台版（tools-center）
 
@@ -13,8 +15,6 @@
 > ⚠️ **端口由 [tools-center](https://github.com/Simiely/tools-center) 统一分配**，
 > 登记表见 [`docs/ports.md`](https://github.com/Simiely/tools-center/blob/main/docs/ports.md)。
 > **改端口前必须先查登记表**，改完同步更新登记表、`manifest.json` 与 README/AGENTS.md。
-
-Tools Center 托管的 NAS 性能监控应用：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、Docker 容器列表与「值得注意」提醒**。
 
 ## 功能特性
 
@@ -60,7 +60,7 @@ node server.mjs 8100
 
 ## NAS 部署
 
-部署由三部分组成：Tools Center 主容器托管 `nas-performance`、只读 Docker socket proxy、host 网络命名空间的 `nas-net-collector` sidecar（读取路由器 WAN 口）。完整 compose 片段、路由表与数据边界见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
+部署由三部分组成：Tools Center 主容器托管 `nas-performance`、只读 Docker socket proxy、host 网络命名空间的 `nas-net-collector` sidecar（读取路由器 WAN 口）。完整 compose 片段、路由表与数据边界见 [`docs/architecture.md`](docs/architecture.md)。
 
 部署后验证：
 
@@ -88,8 +88,17 @@ npm test        # node:test 后端接口与忽略/恢复持久化测试
 
 前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；所有按钮与工具行触控区 ≥44×44px。
 
+仓库校验命令（repo-kit 机器层）见 [`docs/usage.md`](docs/usage.md)。
+
 ## 文档
 
-- [`ARCHITECTURE.md`](ARCHITECTURE.md)：架构、路由、部署 compose 与验收标准
-- [`CHANGELOG.md`](CHANGELOG.md)：版本记录
-- [`AGENTS.md`](AGENTS.md)：项目规则与常见坑
+- [`AGENTS.md`](AGENTS.md) — AI / 维护者入口：技术栈、关键坑、约定、命令
+- [`DEVELOPMENT.md`](DEVELOPMENT.md) — 项目概览、架构总览与关键问题记录
+- [`docs/architecture.md`](docs/architecture.md) — 架构、路由、部署 compose 与验收细则
+- [`docs/usage.md`](docs/usage.md) — 文档校验命令、新页清单与报错处理
+- [`docs/index.md`](docs/index.md) — 文档导航
+- [`CHANGELOG.md`](CHANGELOG.md) — 版本记录
+
+## 边界
+
+本仓库按 knowledge-base 单项目规范 v3.0.0（repo-kit 2.10.0，`monorepo` profile）维护。机器层只保结构、链接、真源与新鲜度；语义正确性靠人审。

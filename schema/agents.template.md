@@ -1,0 +1,52 @@
+# AGENTS.md · nas-performance 项目规则
+
+> 📌 **文档基线**：2026-12-26（`initial`）—— 按 knowledge-base 单项目规范 v3.0.0（repo-kit 2.10.0，monorepo profile）整理四件套、机器层与 CI
+> **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
+
+本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
+
+## 技术栈（精确版本）
+
+- 运行时：Node.js ≥ 18（CI 使用 Node 22），原生 ESM、零第三方依赖（只用 `node:*` 标准库与 Web `fetch`）
+- 前端：原生 HTML/CSS/JS + Canvas，无框架、无外部 CDN
+- 平台：tools-center（manifest V2：`runtime: node`、`entry: server.mjs`、`port: 8100`、`health: /health`）
+- 机器层：repo-kit `2.10.0` / 单项目规范 `3.0.0` / profile `monorepo`（文档校验依赖见 `requirements.txt`）
+- **端口 8100 由 tools-center 统一分配，登记表 `tools-center/docs/ports.md`；改端口 = 改登记表 + 登记文件 + README/AGENTS 多处同步**
+
+## 关键坑（3~5 条，越具体越好）
+
+- **WAN 不是容器网卡**：Tools Center 容器在独立网络命名空间，`/proc/net/dev` 只能看到容器自己的网卡；WAN 必须由 host 网络 sidecar（`net-exporter.mjs`）经共享卷 Unix socket `/app/data/host-net.sock` 提供。采集器不可用时显示「WAN 不可用」，**不要回退容器网卡**。
+- **Docker stats 用 `one-shot=1` + 并发 + 快照差值**：默认 `stream=false` 会等两个采样周期，多容器并发容易超时；CPU 口径为 `(cpu_delta / system_delta) * 100`（占整机 0–100%，非单核 100%）；列表每 3 秒缓存一次。
+- **按需采样**：后端不得添加后台定时器；只有 `/api/metrics` 被调用时才读取 `/proc`、statfs、Docker、WAN socket。前端页面不可见/暂停时必须停止轮询（`visibilitychange` / `pagehide` / `pageshow`）。
+- **「值得注意」提醒 ID 必须稳定**（如 `docker:unhealthy:<name>`、`docker:stopped:<name>`、`wan:unavailable`）；忽略列表持久化到 `DATA_DIR/ignored-notices.json`（最多 200 条，只接受 `[A-Za-z0-9_.:-]{1,160}`），不要在内存里做唯一状态。
+- **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore` 写数据目录中的忽略列表；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`，改布局复测 320/360/390/1440 无溢出与裁剪。
+
+## 约定
+
+- 注释、UI、文档全部中文；模块/变量命名英文。
+- 敏感信息（密码、Cookie、AI 令牌、真实内网地址细节）不入库；部署路径文档用 `<占位>`。
+- 数据目录（`data/`、`ignored-notices.json`）与日志不入库。
+- 改真源时，**同一个提交**带上所有引用它的文档；同一命令、清单、报错表只允许一个权威位置（文档校验见 [docs/usage.md](docs/usage.md)，架构细则见 [docs/architecture.md](docs/architecture.md)）。
+- 未验证的内容不写进正文；确需提及就标「暂未验证」；`docs/_generated/` 由生成器产出，不要手改。
+
+## 常用命令
+
+```bash
+python3 tools/repo-kit/check_repo.py --root .
+python3 tools/repo-kit/generate.py --root . --check
+pwsh tools/update-repo-kit.ps1 -Check
+npm run check     # node --check 全部 JS
+npm test          # node:test 后端接口 + 提醒忽略/恢复持久化
+node server.mjs 8100
+curl http://127.0.0.1:8100/health
+```
+
+## 当前规模
+
+- 页面：{{PAGES}}（critical={{CRITICAL}}）
+- 按 type：{{TYPES}}
+- 词表版本：{{VERSION}}
+
+## 边界
+
+机器只保结构、链接、真源与新鲜度；语义正确性靠人审。不要把本文件写成第二本规范。

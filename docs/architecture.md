@@ -1,3 +1,18 @@
+---
+id: docs.architecture
+title: 架构、路由与部署
+summary: nas-performance 的组件边界、后端路由、compose 部署、前端结构与验收标准。
+type: explanation
+kind: note
+status: active
+owner: "@simiely"
+tier: normal
+topics: [development, deployment]
+source_type: doc
+source: server.mjs
+last_reviewed: 2026-12-26
+related: []
+---
 # nas-performance · 架构与路由规划
 
 ## 1. 定位
