@@ -26,7 +26,7 @@
 - **慢变化数据与渐进披露**：外挂硬盘容量只在页面打开时调用一次 `GET /api/storage`（`storage[].label` 纯名称、`path` 单独字段），不要放进 2 秒 `/api/metrics` 轮询渲染；Docker 隐藏按钮默认隐藏，触屏长按 460ms（移动 >10px 取消）/ 桌面悬停 / 键盘聚焦才展开，长按抬手 600ms 内抑制 `click` 防误触 `tools-center` 跳转，轮询重绘按 `state.revealedDocker` 保持展开并恢复聚焦按钮。
 - **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore`、`/api/docker/hide|unhide` 写数据目录中的忽略/隐藏 JSON；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`；「值得注意」弹层需 `role=dialog`、`aria-modal`、Esc/遮罩关闭、焦点循环与回退；改布局复测 320/360/390/1440 无溢出与裁剪。外挂硬盘卡只显示 `storage[].ok` 挂载加载状态与容量，不得用 `ok` 推断物理盘 SMART 健康。
 
-- **模块化单体与共享契约**：`server.mjs` 只做组合根；依赖方向 `http → application → domain`，`domain` 零 IO，IO 全部在 `src/adapters/`；阈值/上限/校验正则只在 `shared/contract.mjs` 定义（状态胶囊 75/90 与提醒 90/95 分轨，不要合并）；4 个写接口统一由 `src/application/preferences-service.mjs` 调用 `invalidateMetricsCache()`；前端为 `public/js/` 原生 ESM（入口 `js/main.js`，`public/app.js` 已删除），静态服务仅白名单 `/js/*.js`、`/shared/contract.mjs`。新增模块需通过 `npm run check`（`scripts/check.mjs` 逐文件语法检查）与领域单测。
+- **模块化单体与共享契约**：`server.mjs` 只做组合根；依赖方向 `http → application → domain`，`domain` 零 IO，IO 全部在 `src/adapters/`；阈值/上限/校验正则只在 `public/shared/contract.mjs` 定义（状态胶囊 75/90 与提醒 90/95 分轨，不要合并）；4 个写接口统一由 `src/application/preferences-service.mjs` 调用 `invalidateMetricsCache()`；前端为 `public/js/` 原生 ESM（入口 `js/main.js`，`public/app.js` 已删除），静态服务仅白名单 `/js/*.js`、`/public/shared/contract.mjs`。新增模块需通过 `npm run check`（`scripts/check.mjs` 逐文件语法检查）与领域单测。
 
 ## 约定
 

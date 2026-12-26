@@ -12,7 +12,13 @@ const MIME = {
 function resolveStatic(pathname) {
   if (pathname === "/" || pathname === "/index.html") return path.join(PUBLIC_DIR, "index.html");
   if (pathname === "/style.css") return path.join(PUBLIC_DIR, "style.css");
-  if (pathname === "/shared/contract.mjs") return path.join(SHARED_DIR, "contract.mjs");
+  if (pathname.startsWith("/shared/")) {
+    const rel = pathname.slice("/shared/".length);
+    if (!/^[A-Za-z0-9_./-]+\.mjs$/.test(rel) || rel.includes("..")) return null;
+    const full = path.resolve(SHARED_DIR, rel);
+    const base = path.resolve(SHARED_DIR) + path.sep;
+    return full.startsWith(base) ? full : null;
+  }
   if (pathname.startsWith("/js/")) {
     const rel = pathname.slice("/js/".length);
     if (!/^[A-Za-z0-9_./-]+\.js$/.test(rel) || rel.includes("..")) return null;

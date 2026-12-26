@@ -12,7 +12,7 @@ function walk(dir) {
     else if (/\.(m?js)$/.test(ent.name)) targets.push(path.relative(root, full));
   }
 }
-for (const dir of ["src", "shared", "public/js", "test", "scripts"]) walk(path.join(root, dir));
+for (const dir of ["src", "public/js", "public/shared", "test", "scripts"]) { const full = path.join(root, dir); if (fs.existsSync(full)) walk(full); }
 let failed = 0;
 for (const file of targets) {
   const r = spawnSync(process.execPath, ["--check", path.join(root, file)], { stdio: "inherit" });

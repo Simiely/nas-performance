@@ -1,4 +1,4 @@
-import { SEVERITY_ORDER, THRESHOLDS } from "../../shared/contract.mjs";
+import { SEVERITY_ORDER, THRESHOLDS } from "../../public/shared/contract.mjs";
 
 /* ------------------------- Notable notices ------------------------- */
 export function formatBytesShort(n) {

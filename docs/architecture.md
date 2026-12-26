@@ -36,11 +36,11 @@ Tools Center 反向代理（剥离 /tool/nas-performance 前缀）
         ▼
 nas-performance app（127.0.0.1:8100）
   ├─ server.mjs  —— 组合根：仅装配 HTTP handler 并监听 127.0.0.1
-  ├─ src/http/   —— 显式路由表 + 静态白名单（/js/*.js、/shared/contract.mjs）
+  ├─ src/http/   —— 显式路由表 + 静态白名单（/js/*.js、/public/shared/contract.mjs）
   ├─ src/application/ —— metrics-service（500ms 缓存合并）/ preferences-service（统一失效）
   ├─ src/domain/ —— health-policy / preferences / storage（纯领域，无 IO）
   ├─ src/adapters/ —— procfs / thermal / host-sidecar / tools-center / docker-proxy / preferences-store
-  ├─ shared/contract.mjs —— 前后端共享阈值 / 严重级别 / 校验上限与正则
+  ├─ public/shared/contract.mjs —— 前后端共享阈值 / 严重级别 / 校验上限与正则
   ├─ /proc/stat             → CPU 使用率 / 每核使用率
   ├─ /proc/cpuinfo          → CPU 型号 / 核心数
   ├─ /proc/meminfo          → 内存 / Swap
@@ -60,20 +60,20 @@ DATA_DIR/{ignored-notices,hidden-containers}.json → 提醒忽略 / 容器隐�
 
 ```
 public/index.html + public/js/*（浏览器 ESM）
-        │ 相对路径加载 /js/*.js 与 /shared/contract.mjs
+        │ 相对路径加载 /js/*.js 与 /public/shared/contract.mjs
         ▼
 src/http（handler / http-utils / static）
         ▼
 src/application（metrics-service / preferences-service）
         ▼
-src/domain（health-policy / preferences / storage）  ← shared/contract.mjs
+src/domain（health-policy / preferences / storage）  ← public/shared/contract.mjs
         ▲
 src/adapters（procfs / thermal / host-sidecar / tools-center / docker-proxy / preferences-store）
 ```
 
 - 依赖方向固定为 `http → application → domain`；`domain` 不读文件、不发网络请求；所有 IO 收敛在 `src/adapters/`。
 - `server.mjs` 只保留组合根（装配 `createRequestHandler()` 与监听端口），改路由只改 `src/http/handler.mjs`，改用例只改 `src/application/*`，改字段采集只改对应 adapter。
-- `shared/contract.mjs` 是阈值与校验的唯一真源：`THRESHOLDS` 区分状态胶囊阈值（CPU/内存 75/90，温度 70/85）与提醒阈值（CPU/内存/存储 90/95、温度 70/85；`SEVERITY_ORDER`）、`LIMITS`（忽略/隐藏最多 200、请求体 4096 字节）、`NOTICE_ID_RE` 与 `CONTAINER_NAME_RE`。服务端 `health-policy` / `preferences` / `http-utils` 与浏览器 `format` / `notices` / `disks` 共同引用，禁止在各层重复字面量。
+- `public/shared/contract.mjs` 是阈值与校验的唯一真源：`THRESHOLDS` 区分状态胶囊阈值（CPU/内存 75/90，温度 70/85）与提醒阈值（CPU/内存/存储 90/95、温度 70/85；`SEVERITY_ORDER`）、`LIMITS`（忽略/隐藏最多 200、请求体 4096 字节）、`NOTICE_ID_RE` 与 `CONTAINER_NAME_RE`。服务端 `health-policy` / `preferences` / `http-utils` 与浏览器 `format` / `notices` / `disks` 共同引用，禁止在各层重复字面量。
 - 4 个写接口（`/api/notices/ignore|restore`、`/api/docker/hide|unhide`）统一由 `src/application/preferences-service.mjs` 校验并写入，成功后调用 `invalidateMetricsCache()` 失效 500ms 指标缓存；HTTP 层不直接触碰缓存或 JSON 文件。
 
 ### Docker 只读代理部署（NAS compose 追加）
@@ -148,14 +148,14 @@ services:
 | GET | `/api/storage` | `{"ok":true,"ts":...,"storage":[...]}` | 宿主机外挂硬盘挂载健康与容量（经 sidecar `/disks`）；页面每次打开只调用一次，不随轮询刷新 |
 | GET | `/`、`/index.html` | HTML | 监控大屏页面 |
 | GET | `/style.css` | CSS | Apple HIG 暗色 Graphite 样式（系统字体、材质卡片、连续圆角） |
-| GET | `/js/*.js`、`/shared/contract.mjs` | JS | 原生 ESM 模块（白名单校验 + 防目录穿越）；`js/main.js` 为前端入口 |
+| GET | `/js/*.js`、`/public/shared/contract.mjs` | JS | 原生 ESM 模块（白名单校验 + 防目录穿越）；`js/main.js` 为前端入口 |
 | POST | `/api/notices/ignore` | `{"ok":true,"id":"...","ignoredNoticeCount":N}` | 持久化忽略某条提醒（写入 `/app/data/ignored-notices.json`） |
 | POST | `/api/notices/restore` | `{"ok":true,"ignoredNoticeCount":0}` | 清空已忽略提醒，恢复全部提醒 |
 | POST | `/api/docker/hide` | `{"ok":true,"name":"...","hiddenContainers":[...],"hiddenContainerCount":N}` | 校验容器名后持久化隐藏（写入 `/app/data/hidden-containers.json`，最多 200 个） |
 | POST | `/api/docker/unhide` | `{"ok":true,"hiddenContainers":[...],"hiddenContainerCount":N}` | body `{"name":"..."}` 恢复单个；`{"all":true}` 恢复全部 |
-| 其他 | `*` | 404 JSON | 不暴露其他文件；静态资源仅允许 `index.html`、`style.css`、`/js/*.js`、`/shared/contract.mjs` |
+| 其他 | `*` | 404 JSON | 不暴露其他文件；静态资源仅允许 `index.html`、`style.css`、`/js/*.js`、`/public/shared/contract.mjs` |
 
-`server.mjs` 只监听 `127.0.0.1:<argv[2]>`，生产环境由 Tools Center 反代访问；直接访问端口不可从外部进入。`src/http/http-utils.mjs` 的 `readJsonBody` 上限来自 `shared/contract.mjs` 的 `LIMITS.maxJsonBodyBytes`。
+`server.mjs` 只监听 `127.0.0.1:<argv[2]>`，生产环境由 Tools Center 反代访问；直接访问端口不可从外部进入。`src/http/http-utils.mjs` 的 `readJsonBody` 上限来自 `public/shared/contract.mjs` 的 `LIMITS.maxJsonBodyBytes`。
 
 采集是纯按需的：进程内没有后台采样定时器，`/health` 只返回存活状态，只有收到 `/api/metrics` 请求时才读取 `/proc`、host sidecar（WAN/外挂盘）、Tools Center 工具列表等（500ms 缓存合并并发请求）。没有页面打开时不会采集指标。
 
@@ -225,7 +225,7 @@ services:
   - 交互自动化校验：点击「值得注意」打开弹层，忽略一条后徽标 3→2、已忽略 1、恢复后恢复 3；Esc 关闭且 `aria-expanded=false`；点击 CPU/内存磁贴分别打开对应趋势弹层（当前值、平均/最高/最低、Canvas 有绘制、采样点数增长），点击弹层内容与空白均关闭；点击 Docker 磁贴打开容器弹层，点击内部不影响关闭，点击遮罩关闭，弹层内隐藏/恢复后磁贴与弹层状态胶囊同步；点击更多信息卡片打开居中弹窗，内部点击不关闭、遮罩/Esc 关闭并恢复 `aria-expanded` 与 `body.sheet-open`；四个弹层在 390×844 与 1440×900 均居中展示；Docker 排序 default→CPU→内存→名称首项符合预期；隐藏 redis 后容器列表移除但 `Docker 健康` 总数仍为 6、`已隐藏 1`，恢复单个与全部正常；隐藏未运行容器后状态胶囊不再黄色高亮且相关提醒消失、副文案计数保留；0 条提醒空态、全部容器隐藏空态均正常且无控制台错误。
 - `public/js/`（原生 ESM，无构建步骤，`public/app.js` 已删除，`index.html` 以 `<script type="module" src="js/main.js">` 加载）：
   - **入口与运行时**：`main.js` 仅绑定页面事件并启动；`runtime.js` 负责 2 秒轮询（`fetch(__BASE__ + "/api/metrics")`）、暂停/继续、`visibilitychange/pagehide/pageshow` 后台暂停与恢复、失败保留旧数据并显示 `alertBar`；`render.js` 只做视图编排。
-  - **状态与工具**：`store.js` 保存 UI 状态、轮询间隔、`MAX_POINTS=60` 与 Docker 排序 `localStorage`（`nas-performance.docker-sort`）；`api.js` 集中接口地址与 `postJson`；`format.js` 从 `shared/contract.mjs` 读取阈值；`ui.js` / `dom.js` / `icons.js` / `dialogs.js` 提供连接胶囊、弹层焦点循环与 `body.sheet-open` 锁定。
+  - **状态与工具**：`store.js` 保存 UI 状态、轮询间隔、`MAX_POINTS=60` 与 Docker 排序 `localStorage`（`nas-performance.docker-sort`）；`api.js` 集中接口地址与 `postJson`；`format.js` 从 `public/shared/contract.mjs` 读取阈值；`ui.js` / `dom.js` / `icons.js` / `dialogs.js` 提供连接胶囊、弹层焦点循环与 `body.sheet-open` 锁定。
   - **视图模块**：`views/vitals.js`（CPU/内存/运行时间）、`views/more.js`（工具卡片、运行环境、更多信息弹窗与 `updateMoreSummary`）、`views/network.js`、`views/disks.js`（每块外挂盘一张卡片；只在初始化调用一次 `loadStorage()`，不随轮询刷新）、`views/thermal.js`、`views/notices.js`（提醒渲染 + 忽略/恢复）、`views/docker.js`（工具/Docker 列表、隐藏列表与弹层开关）、`views/docker-actions.js`（排序、隐藏/恢复事件）、`views/docker-gestures.js`（460ms 长按展开、600ms 抑制误触、点击外部收起）、`views/trend.js`（趋势摘要/弹层/悬停 tooltip）+ `chart.js`（Canvas 绘制）。
   - 保存最近 60 个采样点；`drawTrendChart()` 在 `#trendSheet` 打开时按 `state.trendMetric` 单指标绘制（CPU `#5fe0d0` / 内存 `#64d2ff`，渐隐填充与桌面悬停 tooltip）；`openTrendSheet(metric)` / `closeTrendSheet()` 管理焦点、遮罩点击与 `body.sheet-open`；`openMoreSheet()` / `closeMoreSheet()` 管理更多信息弹窗、`#moreTile` 的 `aria-expanded` 与焦点回退。
   - Docker 弹层：`openDockerSheet()` / `closeDockerSheet()` 管理焦点与遮罩关闭；`renderDocker()` 同步更新磁贴与弹层状态胶囊、`#dockerSheetSub` 运行/未运行文案与磁贴动态 `aria-label`；隐藏/显示调用 `/api/docker/hide` 与 `/api/docker/unhide`（支持 `all:true`），用接口返回的 `hiddenContainers` 更新 `state.lastData` 并重绘 Docker 列表；排序仅本地重绘当前 Docker 列表。

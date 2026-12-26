@@ -1,4 +1,4 @@
-import { LIMITS, NOTICE_ID_RE, CONTAINER_NAME_RE } from "../../shared/contract.mjs";
+import { LIMITS, NOTICE_ID_RE, CONTAINER_NAME_RE } from "../../public/shared/contract.mjs";
 
 export function isValidNoticeId(id) {
   return typeof id === "string" && NOTICE_ID_RE.test(id);

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const ROOT_DIR = ROOT;
 export const PUBLIC_DIR = path.join(ROOT, "public");
-export const SHARED_DIR = path.join(ROOT, "shared");
+export const SHARED_DIR = path.join(PUBLIC_DIR, "shared");
 export const PORT = parseInt(process.argv[2] || process.env.PORT || "8140", 10);
 const TC_PORT = process.env.TC_PORT || process.env.TOOLS_CENTER_PORT || "8080";
 export const TC_API_URL = process.env.TC_API_URL || `http://127.0.0.1:${TC_PORT}/api/tools`;

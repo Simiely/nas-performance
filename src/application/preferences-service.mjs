@@ -1,4 +1,4 @@
-import { LIMITS } from "../../shared/contract.mjs";
+import { LIMITS } from "../../public/shared/contract.mjs";
 import { isValidNoticeId, isValidContainerName } from "../domain/preferences.mjs";
 import {
   readIgnoredNoticeIds, writeIgnoredNoticeIds,

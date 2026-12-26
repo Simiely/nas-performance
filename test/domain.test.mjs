@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { THRESHOLDS, LIMITS, SEVERITY_ORDER } from "../shared/contract.mjs";
+import { THRESHOLDS, LIMITS, SEVERITY_ORDER } from "../public/shared/contract.mjs";
 import { isValidNoticeId, isValidContainerName, sanitizeIgnoredIds, sanitizeHiddenNames } from "../src/domain/preferences.mjs";
 import { normalizeHostDisk, formatDiskLabel } from "../src/domain/storage.mjs";
 import { buildNotices, formatBytesShort } from "../src/domain/health-policy.mjs";

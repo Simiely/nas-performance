@@ -11,7 +11,7 @@
 ```text
 nas-performance/
 ├── server.mjs           # 组合根：仅装配 HTTP handler 与监听端口
-├── shared/contract.mjs  # 前后端共享契约（阈值 / 严重级别 / 校验上限与正则）
+├── public/shared/contract.mjs  # 前后端共享契约（阈值 / 严重级别 / 校验上限与正则）
 ├── src/
 │   ├── config.mjs       # 环境变量与路径
 │   ├── errors.mjs       # AppError（HTTP 状态映射）
@@ -49,8 +49,8 @@ nas-performance/
 
 - 问题：`server.mjs` 987 行、`public/app.js` 1367 行混杂路由/采集/策略/渲染；阈值、上限与正则散落在前后端多处，4 个写接口各自清 `metricsCache`，改一处容易漏另一处。
 - 根因：缺少稳定的模块边界与单一真源；HTTP、领域策略、IO 适配器耦合在同一文件。
-- 解决：新增 `shared/contract.mjs`（`THRESHOLDS` 区分状态胶囊 75/90 与提醒 90/95、`SEVERITY_ORDER`、`LIMITS`、校验正则）；后端按 `http → application → domain` 分层，`adapters` 封装所有 IO；`preferences-service` 统一校验、原子写并调用 `invalidateMetricsCache()`；前端拆为原生 ESM 的 `runtime` / `render` / `views/*` 等模块，DOM 与 API 语义不变。
-- 预防：新增阈值/上限/校验只改 `shared/contract.mjs`；领域模块禁止 IO，新增 IO 只能进 `src/adapters/`；写操作统一走应用服务并在成功后失效缓存；验收对照 320/360/390/768/1024/1440 布局与核心交互脚本。
+- 解决：新增 `public/shared/contract.mjs`（`THRESHOLDS` 区分状态胶囊 75/90 与提醒 90/95、`SEVERITY_ORDER`、`LIMITS`、校验正则）；后端按 `http → application → domain` 分层，`adapters` 封装所有 IO；`preferences-service` 统一校验、原子写并调用 `invalidateMetricsCache()`；前端拆为原生 ESM 的 `runtime` / `render` / `views/*` 等模块，DOM 与 API 语义不变。
+- 预防：新增阈值/上限/校验只改 `public/shared/contract.mjs`；领域模块禁止 IO，新增 IO 只能进 `src/adapters/`；写操作统一走应用服务并在成功后失效缓存；验收对照 320/360/390/768/1024/1440 布局与核心交互脚本。
 
 ### 问题：网络卡显示的是容器网卡流量，不是 NAS 上游 WAN
 

@@ -1,4 +1,4 @@
-import { LIMITS } from "../../shared/contract.mjs";
+import { LIMITS } from "../../public/shared/contract.mjs";
 
 export function sendJson(res, status, obj, method = "GET") {
   const body = JSON.stringify(obj);

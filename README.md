@@ -34,7 +34,7 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 
 ```text
 server.mjs                  # 组合根：仅装配 HTTP handler 与监听端口
-shared/contract.mjs         # 前后端共享契约：阈值 / 严重级别 / 校验上限
+public/shared/contract.mjs         # 前后端共享契约：阈值 / 严重级别 / 校验上限
 src/config.mjs              # 环境变量与路径配置
 src/domain/                 # 纯领域逻辑（无 IO）：提醒策略 / 偏好校验 / 硬盘归一化
 src/adapters/               # 外部 IO：procfs / thermal / host sidecar / Docker / Tools Center / JSON 存储
@@ -43,7 +43,7 @@ src/http/                   # 显式路由表、静态白名单、请求体解�
 public/js/                  # 原生 ESM 前端：main / runtime / render / api / store / views/*
 ```
 
-依赖方向固定为 `http → application → domain`，domain 不读文件/网络；浏览器模块与 Node 服务共用同一份 `shared/contract.mjs`，阈值与校验规则只有一处定义。
+依赖方向固定为 `http → application → domain`，domain 不读文件/网络；浏览器模块与 Node 服务共用同一份 `public/shared/contract.mjs`，阈值与校验规则只有一处定义。
 
 ## 数据口径与边界
 
@@ -98,7 +98,7 @@ curl http://<平台地址>:2626/tool/nas-performance/api/storage
 | GET | `/health` | 健康检查 `{"ok":true,"ts":...}` |
 | GET | `/api/metrics` | 指标 JSON 快照（页面每 2 秒请求，500ms 缓存合并并发；包含 `notices`、`ignoredNoticeCount`、`hiddenContainers`） |
 | GET | `/api/storage` | 外挂硬盘健康与容量 `{"ok":true,"ts":...,"storage":[...]}`（页面每次打开请求一次，不随轮询刷新；`label` 如 `16T 外挂硬盘`，`path` 如 `/mnt/usb2`） |
-| GET | `/`、`/index.html`、`/style.css`、`/js/*.js`、`/shared/contract.mjs` | 前端静态资源（原生 ESM 模块，无构建步骤） |
+| GET | `/`、`/index.html`、`/style.css`、`/js/*.js`、`/public/shared/contract.mjs` | 前端静态资源（原生 ESM 模块，无构建步骤） |
 | POST | `/api/notices/ignore` | body `{"id":"..."}` 持久化忽略单条提醒 |
 | POST | `/api/notices/restore` | 清空忽略列表，恢复全部提醒 |
 | POST | `/api/docker/hide` | body `{"name":"<容器名>"}` 持久化隐藏容器（隐藏后不再触发状态高亮与提醒；原始计数不变） |
