@@ -91,6 +91,21 @@ test("metrics, WAN sidecar, notices ignore/restore and hidden containers persist
     assert.equal(m1.storage.every((s) => s.ok === true), true);
     assert.deepEqual(m1.hiddenContainers, []);
 
+    // /api/storage：每个挂载点独立返回名称、路径、健康(ok)与容量占用
+    const st1 = await (await fetch(`${BASE}/api/storage`)).json();
+    assert.equal(st1.ok, true);
+    assert.deepEqual(st1.storage.map((s) => s.key), ["tools", "data"]);
+    for (const st of st1.storage) {
+      assert.equal(st.ok, true);
+      assert.equal(typeof st.label, "string");
+      assert.equal(st.label.includes("/"), false);
+      assert.equal(st.path, st.key === "tools" ? path.join(dataDir, "tools") : dataDir);
+      assert.equal(typeof st.usedBytes, "number");
+      assert.equal(typeof st.totalBytes, "number");
+      assert.equal(typeof st.freeBytes, "number");
+      assert.equal(typeof st.usagePct, "number");
+    }
+
     const bad = await post("/api/notices/ignore", { id: "bad id!" });
     assert.equal(bad.status, 400);
 
@@ -154,6 +169,9 @@ test("metrics, WAN sidecar, notices ignore/restore and hidden containers persist
     const toolsStorage = mNoMount.storage.find((s) => s.key === "tools");
     assert.equal(toolsStorage.ok, false);
     assert.equal(mNoMount.notices.some((n) => n.id === "storage:unavailable:tools"), true);
+    const stNoMount = await (await fetch(`${BASE}/api/storage`)).json();
+    assert.equal(stNoMount.storage.find((s) => s.key === "tools").ok, false);
+    assert.equal(stNoMount.storage.find((s) => s.key === "data").ok, true);
   } finally {
     child.kill();
     await new Promise((resolve) => mock.close(resolve));

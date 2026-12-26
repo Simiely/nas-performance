@@ -114,6 +114,7 @@ services:
 |---|---|---|---|
 | GET | `/health` | `{"ok":true,"ts":...}` | 平台健康检查 |
 | GET | `/api/metrics` | 指标 JSON 快照 | 页面每 2 秒调用；500ms 缓存防抖 |
+| GET | `/api/storage` | `{"ok":true,"ts":...,"storage":[...]}` | 硬盘挂载健康与容量；页面每次打开只调用一次，不随轮询刷新 |
 | GET | `/`、`/index.html` | HTML | 监控大屏页面 |
 | GET | `/style.css` | CSS | Apple HIG 暗色 Graphite 样式（系统字体、材质卡片、连续圆角） |
 | GET | `/app.js` | JS | 轮询、趋势图、渲染与交互 |
@@ -138,8 +139,8 @@ services:
   "cpu": { "usagePct": 12.3, "perCorePct": [10, 14, ...], "load1": 0.2, "load5": 0.1, "load15": 0.05, "cores": 8 },
   "memory": { "totalBytes": 0, "usedBytes": 0, "availableBytes": 0, "usagePct": 0, "swapTotalBytes": 0, "swapUsedBytes": 0, "cgroup": null },
   "storage": [
-    { "key": "tools", "label": "工具目录 /app/tools", "path": "/app/tools", "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 },
-    { "key": "data",  "label": "数据目录 /app/data",  "path": "/app/data",  "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 }
+    { "key": "tools", "label": "工具目录", "path": "/app/tools", "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 },
+    { "key": "data",  "label": "数据目录", "path": "/app/data",  "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 }
   ],
   "network": { "scope": "wan", "available": true, "interface": "eth0", "rxBytesPerSec": 0, "txBytesPerSec": 0, "rxTotalBytes": 0, "txTotalBytes": 0, "interfaces": ["eth0", "eth1", "..."] },
   "notices": [
@@ -174,11 +175,11 @@ services:
   2. **顶部「值得注意」按钮**（全宽卡片式按钮，移动 52px / 桌面 56px 高）：左侧铃铛图标（按最高严重级别着色：clear 绿 / info 蓝 / warning 橙 / critical 红），中部标题 + 副文案（`N 条提醒 · 点击查看详情` 或 `当前全部正常`），右侧数量徽标（0 时隐藏）与 chevron；点击打开详情弹层。原页面底部常驻「注意事项」已移除，口径说明只保留在本文档与 README。
   3. 四个核心指标以 2×2 磁贴置顶：CPU 使用率、内存、运行时间、Docker 健康度（全部 Docker 容器运行中/总数、异常/未运行状态）。每卡使用标签 12.5–13px、大数字 40–42px（等宽数字 `tabular-nums`）、状态胶囊、12px 辅助说明；行高对齐（移动端 128px，桌面 145px）。**运行时间只显示「天 + 小时」**：天数以 42px 大号数字（移动端 `clamp(30px, 10.2vw, 42px)`，320–390 宽度自适应）呈现，后接小号「天」与「N小时」，不再显示分钟和秒。
   4. 「网络使用」与「温度」常驻卡片并排：网络卡展示路由器 WAN 口（默认路由接口，如 `eth0 · WAN 口`）的 WAN 下行 / WAN 上行实时速率（大号数字）+ 累计字节数；采集器未连接时显示 `--` 与「WAN 不可用」。温度卡展示最高温度（40–42px 等宽数字 + °C 单位）、状态胶囊（正常 / 偏高 ≥70°C / 告警 ≥85°C / 不可用）、传感器数量与按芯片分组的代表传感器胶囊（最高 4 个，完整传感器列表放在 `title` 中）。桌面两卡同高并排（网络较宽、温度较窄），≤900px 自动上下堆叠；温度数据不可用时显示 `--` 与「需宿主权限」占位。
-  5. **硬盘加载状态卡**（全宽紧凑卡片）：硬盘图标 + 「硬盘」标题，右侧容量占用率大号数字与状态胶囊（`已加载` / `部分异常` / `加载失败` / `等待`）；下方摘要行显示「`N/M 个挂载点正常 · 已用 x / y`」（异常时显示失败挂载点名）与容量条。数据来自 `/api/metrics` 的 `storage[]`：`ok !== false` 表示 `statfs` 读取成功；任一挂载点 `ok === false` 时卡片标红并生成 `storage:unavailable:<key>` 提醒。只判断挂载点是否正确加载，不代表 SMART/物理盘健康。
+  5. **硬盘健康与占用卡**（全宽卡片）：顶部硬盘图标 + 「硬盘」标题 + 状态胶囊（全部挂载点 `ok !== false` 显示「健康」，任一失败显示「部分异常」/「加载失败」，未加载显示「等待」）。每个挂载点单独一块：`工具目录 /app/tools`、`数据目录 /app/data`（绿色状态点 + 名称 + 路径 + 右侧大号使用率），副行 `已用 x / 共 y`，下方独立容量条；失败挂载点该块标红显示「未加载」与错误原因。桌面两列并排（`auto-fit, minmax(260px, 1fr)`），移动端单列。数据只在页面打开时由 `GET /api/storage` 读取一次（不随 2 秒轮询刷新）；`/api/metrics` 的 `storage[]` 仅用于 `storage:unavailable:<key>` / `storage:high:<key>` 提醒。只判断挂载点是否正确加载，不代表 SMART/物理盘健康。
   6. 主分栏 `.main-grid`（桌面两列，≤900px 单列堆叠）：
      - **CPU / 内存趋势图在左前**：Canvas 仅保留 0/50/100 三条水平网格线、11px 轴标签、2px 圆角折线 + 青绿渐隐填充、轻触/悬停毛玻璃 tooltip；最近 60 个采样点、2 秒/次、窗口 2 分钟。
-     - **Docker 容器列表在右后**：默认「异常优先」排序；面板工具栏提供 `<select id="dockerSort">` 四种排序（异常优先 / CPU 占用 / 内存占用 / 名称），选择结果写入 `localStorage` key `nas-performance.docker-sort`；有隐藏容器时出现 44px「已隐藏 N」按钮，点击展开内联隐藏列表，可逐个「显示」或「全部显示」，并注明「隐藏只影响容器列表，不改变 Docker 健康统计与提醒」。容器行含语义状态点、容器名、CPU 整机占比与内存占用（有上限时显示上限和百分比）、状态文字、`tools-center` 可点击进入 Tools Center 首页 `/`（带 chevron）以及行尾 44×44 眼睛图标隐藏按钮（`data-hide-container`，含 `aria-label`/`title`）。隐藏只过滤列表展示，Docker 健康磁贴/面板计数与提醒仍按全部容器统计；全部容器被隐藏时显示空态提示「点击上方『已隐藏 N』可重新显示」。代理未连接时显示明确错误占位，不伪造数据。
-  7. 存储挂载明细、运行环境、Tools Center 工具收进默认折叠的「更多指标」`<details>`（52px 触控摘要行），展开为两列分组子卡；存储子卡列出 `/app/tools`、`/app/data` 各自加载状态与使用率；Tools Center 工具保留原有可点击直达链接。
+     - **Docker 容器列表在右后**：默认「异常优先」排序；面板工具栏提供 `<select id="dockerSort">` 四种排序（异常优先 / CPU 占用 / 内存占用 / 名称），选择结果写入 `localStorage` key `nas-performance.docker-sort`；有隐藏容器时出现 44px「已隐藏 N」按钮，点击展开内联隐藏列表，可逐个「显示」或「全部显示」，并注明「隐藏只影响容器列表，不改变 Docker 健康统计与提醒」。容器行含语义状态点、容器名、CPU 整机占比与内存占用（有上限时显示上限和百分比）、状态文字、`tools-center` 可点击进入 Tools Center 首页 `/`（带 chevron）以及行尾 44×44 眼睛图标隐藏按钮（`data-hide-container`，含 `aria-label`/`title`）。**隐藏按钮默认隐藏**（`width:0`、`opacity:0`、不占位、`pointer-events:none`）：触屏长按容器行约 460ms 展开（`pointerdown` 计时，移动超过 10px 取消；`actions-open` 类），桌面鼠标悬停或键盘聚焦（`:focus-within`）展开；点击已展开行以外区域收起；长按触发后 600ms 内抑制 `click`（避免误触 `tools-center` 跳转），并禁用容器行 `contextmenu`；每次轮询重绘保持已展开容器的 `actions-open` 状态。隐藏只过滤列表展示，Docker 健康磁贴/面板计数与提醒仍按全部容器统计；全部容器被隐藏时显示空态提示「点击上方『已隐藏 N』可重新显示」。代理未连接时显示明确错误占位，不伪造数据。
+  7. 运行环境与 Tools Center 工具收进默认折叠的「更多指标」`<details>`（52px 触控摘要行），展开为全宽分组子卡（硬盘信息只在顶部硬盘卡展示，不再重复存储子卡）；摘要行显示 `硬盘 N 个挂载点健康 · 工具 x/y`；Tools Center 工具保留原有可点击直达链接。
 - **「值得注意」弹层交互（Apple HIG sheet）**：
   - 移动端为底部 sheet（宽 100%、仅顶部 22px 圆角、最大高度 82dvh、底部 `env(safe-area-inset-bottom)` 安全区）；桌面为居中 dialog（最大宽 520px、最大高度 `min(76dvh, 640px)`、22px 圆角）；背景为半透明毛玻璃遮罩。
   - 无障碍：容器 `role="dialog"`、`aria-modal="true"`、`aria-labelledby="noticeSheetTitle"`；打开后焦点移至关闭按钮，Tab 在弹层可用控件间循环，Esc 或点击遮罩关闭，关闭后焦点回退到触发按钮；打开时 `body.sheet-open` 锁定背景滚动。
@@ -193,6 +194,8 @@ services:
   - 交互自动化校验：点击「值得注意」打开弹层，忽略一条后徽标 3→2、已忽略 1、恢复后恢复 3；Esc 关闭且 `aria-expanded=false`；Docker 排序 default→CPU→内存→名称首项符合预期；隐藏 redis 后容器列表移除但 `Docker 健康` 总数仍为 6、`已隐藏 1`，恢复单个与全部正常；0 条提醒空态、全部容器隐藏空态均正常且无控制台错误。
 - `app.js`：
   - 每 2 秒 `fetch(__BASE__ + "/api/metrics")`，失败保留旧数据并显示 `alertBar` 与重试提示，成功后自动清除；`state.dockerSort` 从 `localStorage` 读取并校验四种排序值。
+  - 页面初始化时调用一次 `loadStorage()` → `GET /api/storage` 渲染硬盘卡（失败显示「加载失败」）；`render()` 不再读取 `/api/metrics` 里的 `storage`，因此硬盘容量不随 2 秒轮询刷新。
+  - `initDockerLongPress()` 监听 `#dockerList` 的 `pointerdown/move/up/cancel/leave` 与 `contextmenu`：460ms 长按展开该行 `.row-hide-btn`，短按或滑动取消，点击外部收起；重绘后按 `state.revealedDocker` 恢复展开状态，并为聚焦中的隐藏按钮恢复焦点。
   - 保存最近 60 个采样点，Canvas 绘制 CPU（`#5fe0d0`，渐隐填充）与内存（`#64d2ff`）双折线。
   - 提醒弹层：`renderNotices` 维护按钮徽标/副标题、弹层列表与忽略计数；`openNoticeSheet` / `closeNoticeSheet` 管理焦点、`aria-expanded` 与 `body.sheet-open`；忽略/恢复调用 `/api/notices/*` 后即时更新 UI 并继续轮询同步。
   - 容器隐藏/显示调用 `/api/docker/hide` 与 `/api/docker/unhide`（支持 `all:true`），用接口返回的 `hiddenContainers` 更新 `state.lastData` 并重绘 Docker 区域；排序仅本地重绘当前 Docker 列表。

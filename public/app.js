@@ -4,6 +4,7 @@
 
   const BASE = String(window.__BASE__ || "").replace(/\/+$/, "");
   const API = `${BASE}/api/metrics`;
+  const STORAGE_API = `${BASE}/api/storage`;
   const NOTICE_IGNORE_API = `${BASE}/api/notices/ignore`;
   const NOTICE_RESTORE_API = `${BASE}/api/notices/restore`;
   const DOCKER_HIDE_API = `${BASE}/api/docker/hide`;
@@ -43,6 +44,11 @@
     noticeSignature: null,
     dockerSort: readDockerSort(),
     noticeFocus: null,
+    storageSummary: "",
+    toolSummary: "",
+    revealedDocker: null,
+    press: null,
+    suppressClickUntil: 0,
   };
 
   /* ------------------------- utils ------------------------- */
@@ -384,9 +390,6 @@
     renderTools(tools, items);
     renderDocker(d.docker || {}, d.hiddenContainers || []);
 
-    // 硬盘：只判断挂载点是否加载成功，并展示容量占用
-    const diskSummary = renderStorage(d.storage).summary;
-
     if (net.available) {
       $("netRx").textContent = num(net.rxBytesPerSec) === null ? "采样中" : fmtRate(net.rxBytesPerSec);
       $("netTx").textContent = num(net.txBytesPerSec) === null ? "采样中" : fmtRate(net.txBytesPerSec);
@@ -437,8 +440,8 @@
       ? sensors.map((s) => `<span class="sensor" title="${esc(s.full)}">${esc(s.chip)}<b>${Number(s.celsius).toFixed(1)}°</b></span>`).join("")
       : `<span class="sensor">无传感器数据</span>`;
     $("thermalSensors").title = sensorsAll.map((s) => `${s.name} ${Number(s.celsius).toFixed(1)}°C`).join(" · ");
-    const toolSummary = toolsAvailable && toolsTotal !== null ? `工具 ${toolsOnline}/${toolsTotal}` : "";
-    $("moreSummary").textContent = [diskSummary, toolSummary].filter(Boolean).join(" · ") || "存储 · 运行环境 · 工具";
+    state.toolSummary = toolsAvailable && toolsTotal !== null ? `工具 ${toolsOnline}/${toolsTotal}` : "";
+    updateMoreSummary();
 
     $("runtime").textContent = `${sys.platform || "--"}/${sys.arch || "--"} Docker`;
     $("sysCpu").textContent = sys.cpuModel || "--";
@@ -492,60 +495,74 @@
     }
     return `<span class="docker-metrics">${parts.join("")}</span>`;
   }
-  function renderStorage(rawStorage) {
+  function updateMoreSummary() {
+    const el = $("moreSummary");
+    if (!el) return;
+    el.textContent = [state.storageSummary, state.toolSummary].filter(Boolean).join(" · ") || "运行环境 · 工具";
+  }
+
+  // 硬盘：每个挂载点分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
+  function renderStorage(rawStorage, errorMessage) {
     const list = Array.isArray(rawStorage) ? rawStorage.filter(Boolean) : [];
+    const mountsEl = $("diskMounts");
+    if (!mountsEl) return;
+    if (errorMessage) {
+      setState("diskState", "加载失败", "bad");
+      mountsEl.innerHTML = `<div class="disk-mount bad"><div class="disk-mount-empty">${esc(errorMessage)}</div></div>`;
+      state.storageSummary = "硬盘读取失败";
+      updateMoreSummary();
+      return;
+    }
+    if (!list.length) {
+      setState("diskState", "等待", "idle");
+      mountsEl.innerHTML = `<div class="disk-mount"><div class="disk-mount-empty">等待读取</div></div>`;
+      state.storageSummary = "";
+      updateMoreSummary();
+      return;
+    }
     const okList = list.filter((x) => x.ok !== false);
     const failed = list.filter((x) => x.ok === false);
-    const mountsEl = $("storeMounts");
-    if (!list.length) {
-      $("diskMeta").textContent = "等待采样";
-      $("diskMeta").title = "";
-      $("diskPct").textContent = "--";
-      $("storageBar").style.width = "0%";
-      setState("diskState", "等待", "idle");
-      if (mountsEl) mountsEl.innerHTML = `<div class="store-row"><span class="store-name">等待采样</span></div>`;
-      return { summary: "" };
-    }
-    if (mountsEl) {
-      mountsEl.innerHTML = list.map((st) => {
-        const loaded = st.ok !== false;
-        const label = String(st.label || st.key || "存储");
-        const pct = clamp(num(st.usagePct) ?? 0, 0, 100);
-        return `<div class="store-row" title="${esc(loaded ? label : `${label}: ${st.error || "读取失败"}`)}">
-          <span class="store-id"><i class="tool-dot ${loaded ? "" : "bad"}"></i><span class="store-name">${esc(label)}</span></span>
-          <span class="store-val ${loaded ? "" : "bad"}">${loaded ? `${pct.toFixed(1)}%` : "加载失败"}</span>
+    if (failed.length) setState("diskState", okList.length ? "部分异常" : "加载失败", "bad");
+    else setState("diskState", "健康", "");
+    mountsEl.innerHTML = list.map((st) => {
+      const loaded = st.ok !== false;
+      const label = String(st.label || st.key || "挂载点");
+      const mountPath = String(st.path || "");
+      const pct = clamp(num(st.usagePct) ?? 0, 0, 100);
+      const pctCls = !loaded ? "bad" : pct >= 95 ? "bad" : pct >= 90 ? "warn" : "";
+      const id = `<span class="disk-mount-id"><i class="tool-dot ${loaded ? "" : "bad"}" aria-hidden="true"></i><span class="disk-mount-name">${esc(label)}</span>${mountPath ? `<span class="disk-mount-path">${esc(mountPath)}</span>` : ""}</span>`;
+      if (!loaded) {
+        return `<div class="disk-mount bad">
+          <div class="disk-mount-row">${id}<span class="disk-mount-pct bad">未加载</span></div>
+          <div class="disk-mount-err" title="${esc(st.error || "")}">${esc(st.error || "挂载点不可读")}</div>
         </div>`;
-      }).join("");
-    }
-    if (failed.length) {
-      const failedLabels = failed.map((st) => String(st.label || st.key || "挂载点")).join("、");
-      setState("diskState", okList.length ? "部分异常" : "加载失败", "bad");
-      $("diskMeta").textContent = `${okList.length}/${list.length} 个挂载点正常 · ${failedLabels} 未加载`;
-      $("diskMeta").title = failed.map((st) => `${st.label || st.key || "挂载点"}: ${st.error || "读取失败"}`).join(" · ");
-      const primary = okList.find((st) => st.key === "tools") || okList[0];
-      if (primary) {
-        const pct = clamp(num(primary.usagePct) ?? 0, 0, 100);
-        $("diskPct").textContent = `${pct.toFixed(1)}%`;
-        $("storageBar").style.width = `${pct.toFixed(1)}%`;
-        return { summary: `硬盘 ${pct.toFixed(1)}%` };
       }
-      $("diskPct").textContent = "--";
-      $("storageBar").style.width = "0%";
-      return { summary: "硬盘异常" };
+      const used = fmtBytes(st.usedBytes);
+      const total = fmtBytes(st.totalBytes);
+      const free = fmtBytes(st.freeBytes);
+      return `<div class="disk-mount" title="${esc(label)} · 已用 ${esc(used)} / 共 ${esc(total)} · 剩余 ${esc(free)}">
+        <div class="disk-mount-row">${id}<span class="disk-mount-pct ${pctCls}">${pct.toFixed(1)}%</span></div>
+        <div class="disk-mount-sub">已用 <b>${esc(used)}</b> / 共 ${esc(total)}</div>
+        <div class="bar thin"><i class="storage" style="width:${pct.toFixed(1)}%"></i></div>
+      </div>`;
+    }).join("");
+    state.storageSummary = failed.length
+      ? `硬盘 ${okList.length}/${list.length} 正常`
+      : `硬盘 ${okList.length} 个挂载点健康`;
+    updateMoreSummary();
+  }
+
+  async function loadStorage() {
+    try {
+      const res = await fetch(STORAGE_API, { cache: "no-store", headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || data.ok !== true || !Array.isArray(data.storage)) throw new Error("返回数据格式异常");
+      renderStorage(data.storage);
+    } catch (err) {
+      const raw = err && err.message ? err.message : "网络错误";
+      renderStorage([], `硬盘信息读取失败：${raw}`);
     }
-    setState("diskState", "已加载", "");
-    const primary = list.find((st) => st.key === "tools") || list[0];
-    const pct = clamp(num(primary && primary.usagePct) ?? 0, 0, 100);
-    $("diskPct").textContent = `${pct.toFixed(1)}%`;
-    $("storageBar").style.width = `${pct.toFixed(1)}%`;
-    const used = fmtBytes(primary && primary.usedBytes);
-    const total = fmtBytes(primary && primary.totalBytes);
-    $("diskMeta").textContent = `${okList.length}/${list.length} 个挂载点正常 · 已用 ${used} / ${total}`;
-    $("diskMeta").title = list.map((st) => {
-      const p = clamp(num(st.usagePct) ?? 0, 0, 100);
-      return `${st.label || st.key || "挂载点"}: 已加载 · 使用率 ${p.toFixed(1)}%`;
-    }).join(" · ");
-    return { summary: `硬盘 ${pct.toFixed(1)}%` };
   }
 
   function dockerSortItems(items) {
@@ -600,6 +617,7 @@
     const total = available ? (num(docker.total) ?? items.length) : null;
     const running = available ? (num(docker.running) ?? items.filter((c) => c.state === "running").length) : null;
     if (!available) {
+      state.revealedDocker = null;
       $("dockerRun").textContent = "--";
       $("dockerTotal").textContent = "--";
       $("dockerRunHeader").textContent = "--";
@@ -642,6 +660,13 @@
       ? `经只读代理读取；${missingStats} 个运行中容器性能暂不可用`
       : "经只读代理读取全部容器；CPU 为整机占比，内存为已用减去缓存") + hiddenSuffix;
 
+    if (state.revealedDocker && (hiddenSet.has(state.revealedDocker) || !items.some((c) => c.name === state.revealedDocker))) {
+      state.revealedDocker = null;
+    }
+    const activeEl = document.activeElement;
+    const activeHide = activeEl && activeEl.classList && activeEl.classList.contains("row-hide-btn")
+      ? activeEl.dataset.hideContainer || ""
+      : "";
     const visibleItems = dockerSortItems(items.filter((c) => !hiddenSet.has(c.name)));
     if (!visibleItems.length) {
       listEl.innerHTML = `<div class="empty docker-empty"><b>全部容器已隐藏</b><span>点击上方「已隐藏 ${hiddenNames.length}」可重新显示</span></div>`;
@@ -661,11 +686,16 @@
           : "",
       ].filter(Boolean).join(" · ");
       const main = `<span class="tool-main"><i class="tool-dot ${esc(meta.dot)}"></i><span class="tool-text"><span class="tool-name">${esc(c.name)}</span>${dockerMetricsHtml(c)}</span></span>`;
-      const actions = `<span class="docker-actions"><span class="tool-trail"><span class="tool-status ${esc(meta.cls)}">${esc(meta.label)}</span>${isTc ? '<i class="chevron" aria-hidden="true"></i>' : ""}</span><button class="row-hide-btn" type="button" data-hide-container="${esc(c.name)}" aria-label="隐藏容器 ${esc(c.name)}" title="隐藏容器">${ICON_EYE_OFF}</button></span>`;
+      const actions = `<span class="docker-actions"><span class="tool-trail"><span class="tool-status ${esc(meta.cls)}">${esc(meta.label)}</span>${isTc ? '<i class="chevron" aria-hidden="true"></i>' : ""}</span><button class="row-hide-btn" type="button" data-hide-container="${esc(c.name)}" aria-label="隐藏容器 ${esc(c.name)}" title="长按容器行后点击隐藏">${ICON_EYE_OFF}</button></span>`;
+      const rowCls = `tool-row docker-row${state.revealedDocker === c.name ? " actions-open" : ""}`;
       return isTc
-        ? `<div class="tool-row docker-row"><a class="docker-link" href="/" title="${esc(title)}">${main}</a>${actions}</div>`
-        : `<div class="tool-row docker-row" title="${esc(title)}">${main}${actions}</div>`;
+        ? `<div class="${rowCls}" data-container="${esc(c.name)}"><a class="docker-link" href="/" title="${esc(title)}">${main}</a>${actions}</div>`
+        : `<div class="${rowCls}" data-container="${esc(c.name)}" title="${esc(title)}">${main}${actions}</div>`;
     }).join("");
+    if (activeHide) {
+      const again = Array.from(listEl.querySelectorAll(".row-hide-btn")).find((b) => b.dataset.hideContainer === activeHide);
+      if (again) again.focus({ preventScroll: true });
+    }
   }
 
   function renderTools(tools, items) {
@@ -886,6 +916,84 @@
     canvas.addEventListener("pointercancel", hideTip);
   }
 
+  /* ------------------------- docker row actions long-press ------------------------- */
+  function setRevealedDocker(name) {
+    state.revealedDocker = name || null;
+    const listEl = $("dockerList");
+    if (!listEl) return;
+    for (const row of listEl.querySelectorAll(".docker-row")) {
+      row.classList.toggle("actions-open", !!name && row.dataset.container === name);
+    }
+  }
+  function clearPress() {
+    if (state.press) {
+      clearTimeout(state.press.timer);
+      state.press = null;
+    }
+  }
+  function initDockerLongPress() {
+    const listEl = $("dockerList");
+    if (!listEl) return;
+    const LONG_PRESS_MS = 460;
+    const MOVE_LIMIT = 10;
+
+    listEl.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      // 已展开的行：允许正常点击眼睛按钮或 tools-center 链接
+      if (ev.target.closest(".row-hide-btn")) return;
+      const row = ev.target.closest(".docker-row");
+      if (!row) return;
+      const name = row.dataset.container;
+      if (!name || state.revealedDocker === name) return;
+      if (state.revealedDocker) setRevealedDocker(null);
+      clearPress();
+      const press = {
+        name, pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY,
+        timer: setTimeout(() => {
+          if (state.press !== press) return;
+          state.press = null;
+          state.suppressClickUntil = Date.now() + 600;
+          setRevealedDocker(name);
+        }, LONG_PRESS_MS),
+      };
+      state.press = press;
+    });
+    listEl.addEventListener("pointermove", (ev) => {
+      const press = state.press;
+      if (!press || ev.pointerId !== press.pointerId) return;
+      if (Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > MOVE_LIMIT) clearPress();
+    });
+    const endPress = (ev) => {
+      const press = state.press;
+      if (!press) return;
+      if (ev && ev.pointerId !== undefined && press.pointerId !== ev.pointerId) return;
+      clearPress();
+    };
+    listEl.addEventListener("pointerup", endPress);
+    listEl.addEventListener("pointercancel", endPress);
+    listEl.addEventListener("pointerleave", endPress);
+    // 触屏长按会触发系统菜单/链接预览，容器行内禁用
+    listEl.addEventListener("contextmenu", (ev) => {
+      if (ev.target.closest(".docker-row")) ev.preventDefault();
+    });
+    // 长按已弹出操作时，抬手产生的 click 不触发 tools-center 跳转
+    listEl.addEventListener("click", (ev) => {
+      if (Date.now() < state.suppressClickUntil) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        state.suppressClickUntil = 0;
+      }
+    }, true);
+    // 点击已展开行之外的任何位置收起操作按钮
+    document.addEventListener("pointerdown", (ev) => {
+      if (!state.revealedDocker) return;
+      if (ev.target.closest(".row-hide-btn")) return;
+      const row = ev.target.closest(".docker-row");
+      if (row && row.dataset.container === state.revealedDocker) return;
+      setRevealedDocker(null);
+    }, true);
+  }
+
   function init() {
     document.addEventListener("visibilitychange", () => setSuspended(document.hidden));
     window.addEventListener("pagehide", () => setSuspended(true));
@@ -957,6 +1065,7 @@
       btn.disabled = true;
       try {
         const r = await postJson(DOCKER_HIDE_API, { name });
+        state.revealedDocker = null;
         state.lastData.hiddenContainers = Array.isArray(r.hiddenContainers) ? r.hiddenContainers : [];
         renderDocker(state.lastData.docker || {}, state.lastData.hiddenContainers);
       } catch (err) {
@@ -1036,6 +1145,8 @@
       }
     });
 
+    initDockerLongPress();
+    loadStorage();
     initHover();
     tickClock();
     setInterval(tickClock, 1000);

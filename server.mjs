@@ -181,10 +181,11 @@ function statStorage(key, label, target) {
 }
 function readStorage() {
   return [
-    statStorage("tools", "工具目录 /app/tools", TOOLS_PATH),
-    statStorage("data", "数据目录 /app/data", DATA_PATH),
+    statStorage("tools", "工具目录", TOOLS_PATH),
+    statStorage("data", "数据目录", DATA_PATH),
   ];
 }
+
 
 /* ------------------------- Network (router WAN) ------------------------- */
 function fetchHostNet() {
@@ -865,6 +866,10 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/metrics") {
         const data = await getMetrics();
         return sendJson(res, 200, data, req.method);
+      }
+      if (p === "/api/storage") {
+        // 硬盘容量：每次打开页面请求一次，不随 2 秒轮询刷新
+        return sendJson(res, 200, { ok: true, ts: Date.now(), storage: readStorage() }, req.method);
       }
       const file = FILE_MAP[p];
       if (file) {

@@ -599,12 +599,12 @@ a { -webkit-tap-highlight-color: transparent; }
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- disk mount status ---------- */
+/* ---------- disk mounts (healthy + per-mount usage) ---------- */
 .disk-panel {
   margin-bottom: 14px;
-  padding: 14px 18px 13px;
+  padding: 14px 18px 15px;
 }
-.disk-row {
+.disk-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -627,32 +627,76 @@ a { -webkit-tap-highlight-color: transparent; }
   color: var(--secondary);
 }
 .disk-lead .panel-title { font-size: 14px; }
-.disk-side {
+.disk-mounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px 28px;
+  margin-top: 11px;
+}
+.disk-mount { min-width: 0; }
+.disk-mount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.disk-mount-id {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
-}
-.disk-pct {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-  color: var(--label);
-}
-.disk-meta {
-  display: block;
-  margin-top: 6px;
   min-width: 0;
-  font-size: 12px;
-  line-height: 1.4;
+  flex: 1 1 auto;
+}
+.disk-mount-name {
+  flex: 0 0 auto;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--label);
+  white-space: nowrap;
+}
+.disk-mount-path {
+  min-width: 0;
+  font-size: 11.5px;
   color: var(--tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.disk-panel .bar.thin { margin-top: 9px; }
+.disk-mount-pct {
+  flex: 0 0 auto;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.disk-mount-pct.warn { color: var(--orange); }
+.disk-mount-pct.bad { color: var(--red); }
+.disk-mount-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.disk-mount-sub b { font-weight: 600; color: var(--secondary); }
+.disk-mount .bar.thin { margin-top: 7px; }
+.disk-mount.bad .bar .storage { background: var(--red); }
+.disk-mount-err {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.disk-mount-empty { font-size: 12px; color: var(--tertiary); }
 
 /* ---------- main split: chart + docker list ---------- */
 .main-grid {
@@ -878,17 +922,36 @@ a { -webkit-tap-highlight-color: transparent; }
 .row-hide-btn {
   display: grid;
   place-items: center;
-  width: 44px;
+  width: 0;
   height: 44px;
-  margin-right: -10px;
+  margin-right: 0;
   padding: 0;
   border: 0;
   border-radius: 12px;
+  overflow: hidden;
   background: transparent;
   color: #8e8e93;
+  opacity: 0;
+  pointer-events: none;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s, opacity 0.15s, transform 0.12s;
+  transition: width 0.22s cubic-bezier(0.25, 0.8, 0.25, 1), margin-right 0.22s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.16s ease, background 0.15s, color 0.15s, transform 0.12s;
   -webkit-tap-highlight-color: transparent;
+}
+/* 平时不显示：触屏长按容器行后展开；桌面悬停/键盘聚焦时展开 */
+.docker-row.actions-open .row-hide-btn,
+.docker-row:focus-within .row-hide-btn {
+  width: 44px;
+  margin-right: -10px;
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .docker-row:hover .row-hide-btn {
+    width: 44px;
+    margin-right: -10px;
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .row-hide-btn:hover { background: rgba(118, 118, 128, 0.22); color: var(--label); }
 .row-hide-btn:active { transform: scale(0.94); }
@@ -1336,36 +1399,6 @@ body.sheet-open { overflow: hidden; }
   to { opacity: 1; transform: none; }
 }
 
-/* ---------- storage mounts (inside more metrics) ---------- */
-.store-mounts { display: grid; }
-.store-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 32px;
-  padding: 4px 0;
-  border-top: 1px solid var(--separator);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.store-row:first-child { border-top: 0; padding-top: 0; }
-.store-id {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.store-name {
-  min-width: 0;
-  color: var(--secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.store-val { flex: 0 0 auto; color: var(--label); font-weight: 500; }
-.store-val.bad { color: var(--red); }
-
 /* ---------- more metrics (collapsed by default) ---------- */
 .more-panel {
   padding: 0;
@@ -1426,7 +1459,7 @@ details[open] .more-arrow {
   background: var(--surface-2);
   border: 1px solid rgba(255, 255, 255, 0.04);
 }
-.tools-card { grid-column: 1 / -1; }
+.env-card, .tools-card { grid-column: 1 / -1; }
 .compact-tools { margin-top: 2px; }
 .compact-tools .tool-row { min-height: 48px; padding: 8px 0; }
 .compact-tools .tool-name { font-size: 14px; }
@@ -1597,11 +1630,13 @@ details[open] .more-arrow {
   .sheet-foot-note { font-size: 11.5px; }
   .sheet-foot .notice-restore { padding: 0 8px; font-size: 12px; }
 
-  /* 硬盘状态 */
-  .disk-panel { margin-bottom: 11px; padding: 12px 15px; }
+  /* 硬盘挂载 */
+  .disk-panel { margin-bottom: 11px; padding: 12px 15px 13px; }
   .disk-icon { width: 30px; height: 30px; border-radius: 9px; }
-  .disk-pct { font-size: 19px; }
-  .disk-meta { margin-top: 5px; font-size: 11.5px; }
+  .disk-mounts { grid-template-columns: 1fr; gap: 10px; margin-top: 9px; }
+  .disk-mount-name { font-size: 13px; }
+  .disk-mount-pct { font-size: 14px; }
+  .disk-mount-sub { font-size: 11.5px; }
 
   /* Docker 列表 + 趋势图 */
   .main-grid { gap: 11px; margin-bottom: 11px; }
