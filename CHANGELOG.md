@@ -1,3 +1,19 @@
+## v1.7.0 — 2026-12-26
+
+### 按《The Pragmatic Programmer》重构为零依赖模块化单体
+
+- **共享契约单一真源**：新增 `shared/contract.mjs`，集中 `THRESHOLDS`（状态胶囊 75/90 与提醒阈值 90/95 分轨）、`SEVERITY_ORDER`、`LIMITS`、`NOTICE_ID_RE`、`CONTAINER_NAME_RE`；服务端 `health-policy` / `preferences` / `http-utils` 与浏览器 `format` / `notices` / `disks` 共同引用，消除前后端重复阈值与魔法数字。
+- **后端分层**：`server.mjs` 收敛为 10 行组合根（只装配 `createRequestHandler()` 并监听端口）；新增 `src/config.mjs`、纯领域层 `src/domain/{health-policy,preferences,storage}.mjs`、适配器层 `src/adapters/{procfs,fs-util,thermal,host-sidecar,tools-center,docker-proxy,preferences-store}.mjs`、应用层 `src/application/{metrics-service,preferences-service}.mjs`、HTTP 层 `src/http/{handler,http-utils,static}.mjs`；依赖方向固定为 `http → application → domain`，domain 无 IO。
+- **统一缓存失效与持久化**：4 个写接口（忽略/恢复提醒、隐藏/显示容器）不再各自修改 `metricsCache.at = 0`，统一由 `preferences-service` 校验并调用 `invalidateMetricsCache()`；`json` 原子写与清洗集中在 `preferences-store`，重复代码消除。
+- **前端 ESM 拆分**：删除 1,367 行 `public/app.js`，改为 `public/js/` 原生 ESM 模块（`main` / `runtime` / `render` / `api` / `store` / `format` / `ui` / `dialogs` / `chart` / `dom` / `icons` + `views/{vitals,network,disks,thermal,notices,docker,docker-actions,docker-gestures,more,trend}.js`）；`public/index.html` 改为 `<script type="module" src="js/main.js">`，静态服务新增 `/js/*.js` 与 `/shared/contract.mjs` 白名单及防目录穿越；页面 DOM id、CSS 类、交互与 `/api/*` JSON 字段保持不变。
+- **测试与门禁**：新增 `scripts/check.mjs` 跨平台逐文件语法检查（44 个文件）；新增 `test/domain.test.mjs` 领域单测（共享契约阈值/前后端状态函数、偏好校验与上限、硬盘标签归一化、提醒阈值/严重级别/隐藏容器过滤），`npm test` 由 3 项增至 7 项全过；CI PR 路径过滤补充 `src/**`、`shared/**`、`scripts/**`。
+
+### 测试
+
+- `npm run check`（44 files OK）、`npm test` 7/7 通过（3 个黑盒集成测试保持原样 + 4 个领域单测）。
+- Playwright Mock：320/360/390/768/1024/1440 布局断言与 2 个旧版验收脚本全部通过；新增交互验收覆盖提醒忽略/恢复、CPU/内存趋势弹窗、Docker 长按隐藏/恢复、暂停/继续，全程无页面错误。
+- `repo-kit check_repo` / `generate --check` 通过。
+
 # CHANGELOG
 
 ## v1.6.2 — 2026-12-26

@@ -30,6 +30,21 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 - **按需采样**：页面未打开、已关闭或处于后台时前端不请求 `/api/metrics`；后端无后台定时采样，只有收到 `/api/metrics` 请求时才采集。
 - **更多信息卡片 + 弹窗**：单格「更多信息」卡片与状态卡片同尺寸（桌面与网络/硬盘/温度同宽同高、位于下一行左侧；≤720px 与温度卡并排同尺寸），显示「硬盘 N 块健康」「工具 x/y」两行摘要；点击打开居中弹窗展示运行环境与 Tools Center 工具入口（桌面端两个子卡等宽并排、≤720px 单列，内容超出弹窗内部滚动），支持遮罩/关闭按钮/Esc 关闭与焦点回退（硬盘信息只在顶部各硬盘卡展示，不重复）。
 
+## 代码结构（零依赖模块化单体）
+
+```text
+server.mjs                  # 组合根：仅装配 HTTP handler 与监听端口
+shared/contract.mjs         # 前后端共享契约：阈值 / 严重级别 / 校验上限
+src/config.mjs              # 环境变量与路径配置
+src/domain/                 # 纯领域逻辑（无 IO）：提醒策略 / 偏好校验 / 硬盘归一化
+src/adapters/               # 外部 IO：procfs / thermal / host sidecar / Docker / Tools Center / JSON 存储
+src/application/            # 用例编排：metrics-service（500ms 缓存合并）/ preferences-service（统一失效）
+src/http/                   # 显式路由表、静态白名单、请求体解析
+public/js/                  # 原生 ESM 前端：main / runtime / render / api / store / views/*
+```
+
+依赖方向固定为 `http → application → domain`，domain 不读文件/网络；浏览器模块与 Node 服务共用同一份 `shared/contract.mjs`，阈值与校验规则只有一处定义。
+
 ## 数据口径与边界
 
 | 数据 | 来源 | 说明 |
@@ -83,7 +98,7 @@ curl http://<平台地址>:2626/tool/nas-performance/api/storage
 | GET | `/health` | 健康检查 `{"ok":true,"ts":...}` |
 | GET | `/api/metrics` | 指标 JSON 快照（页面每 2 秒请求，500ms 缓存合并并发；包含 `notices`、`ignoredNoticeCount`、`hiddenContainers`） |
 | GET | `/api/storage` | 外挂硬盘健康与容量 `{"ok":true,"ts":...,"storage":[...]}`（页面每次打开请求一次，不随轮询刷新；`label` 如 `16T 外挂硬盘`，`path` 如 `/mnt/usb2`） |
-| GET | `/`、`/index.html`、`/style.css`、`/app.js` | 前端静态资源 |
+| GET | `/`、`/index.html`、`/style.css`、`/js/*.js`、`/shared/contract.mjs` | 前端静态资源（原生 ESM 模块，无构建步骤） |
 | POST | `/api/notices/ignore` | body `{"id":"..."}` 持久化忽略单条提醒 |
 | POST | `/api/notices/restore` | 清空忽略列表，恢复全部提醒 |
 | POST | `/api/docker/hide` | body `{"name":"<容器名>"}` 持久化隐藏容器（隐藏后不再触发状态高亮与提醒；原始计数不变） |
@@ -92,8 +107,8 @@ curl http://<平台地址>:2626/tool/nas-performance/api/storage
 ## 开发与验收
 
 ```bash
-npm run check   # 语法校验
-npm test        # node:test 后端接口、提醒忽略/恢复、容器隐藏/恢复与挂载异常测试
+npm run check   # 跨平台逐文件语法校验（scripts/check.mjs）
+npm test        # node:test 集成测试 + 领域单测（共 7 项）
 ```
 
 前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；移动端顶部导航栏 44px 且「值得注意」为顶部栏图标按钮（不占整行卡片）、卡片顺序为网络→（16T 硬盘与 4T 硬盘并排）→（温度与更多信息并排）；每块硬盘独立卡片、状态区卡片同宽同高；所有按钮与工具行触控区 ≥44×44px；所有卡片只占一个网格位置（无跨列）；通知、趋势、Docker、更多信息四个弹层在移动端与桌面端统一居中展示且不超出视口；CPU/内存磁贴打开趋势弹层且点击内容或空白即关闭，Docker 磁贴打开容器弹层且点击遮罩/关闭按钮/Esc 关闭，更多信息卡片打开弹窗且内部点击不关闭、遮罩/Esc 关闭；「值得注意」弹层支持 Esc/遮罩关闭与焦点回退，忽略后数量即时减少；外挂硬盘卡只展示宿主机外挂盘（如 `16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`）、不出现 `/app/tools` `/app/data` 目录，且 `/api/storage` 每次打开只请求一次；Docker 隐藏按钮平时隐藏、长按（桌面悬停/聚焦）展开且长按不误触跳转，隐藏/恢复不改变运行数与总数，但隐藏后状态胶囊不再因这些容器黄色高亮且相关提醒消失。

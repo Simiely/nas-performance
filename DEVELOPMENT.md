@@ -10,10 +10,20 @@
 
 ```text
 nas-performance/
-├── server.mjs           # HTTP 路由 / 指标采集 / 静态资源分发 / 提醒忽略与容器隐藏持久化
+├── server.mjs           # 组合根：仅装配 HTTP handler 与监听端口
+├── shared/contract.mjs  # 前后端共享契约（阈值 / 严重级别 / 校验上限与正则）
+├── src/
+│   ├── config.mjs       # 环境变量与路径
+│   ├── errors.mjs       # AppError（HTTP 状态映射）
+│   ├── domain/          # 纯领域：health-policy / preferences / storage（无 IO）
+│   ├── adapters/        # IO：procfs / fs-util / thermal / host-sidecar / tools-center / docker-proxy / preferences-store
+│   ├── application/     # 用例：metrics-service（缓存合并）/ preferences-service（校验 + 原子写 + 统一失效）
+│   └── http/            # handler（显式路由表）/ http-utils / static（白名单 + 防穿越）
 ├── net-exporter.mjs     # host 网络只读 sidecar：WAN /proc/net/dev + 宿主机外挂盘 /mnt/usb*，写 Unix socket
-├── public/              # 原生 HTML/CSS/JS + Canvas 前端
-├── test/api.test.mjs    # node:test 后端接口与持久化测试
+├── public/              # 原生 HTML/CSS + public/js/ ESM 模块（main / runtime / render / api / store / views/*）
+├── scripts/check.mjs    # 跨平台逐文件语法检查
+├── test/api.test.mjs    # node:test 黑盒集成测试
+├── test/domain.test.mjs # node:test 领域单测
 ├── manifest.json        # Tools Center V2 工具声明（runtime: node，port: 8100）
 ├── docs/                # 文档导航、使用说明、架构细则、生成索引
 ├── schema/              # taxonomy / sources / frontmatter schema / kit.lock / agents 模板
@@ -24,14 +34,23 @@ nas-performance/
 数据流：
 
 1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 更多信息单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
-2. `server.mjs` 在收到请求时按需采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
+2. `src/http/handler.mjs` 将请求交给 `src/application/metrics-service.mjs`，按需调用 `src/adapters/*` 采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
 3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
-5. 提醒列表由 `server.mjs` 根据指标汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 持久化到 `DATA_DIR/hidden-containers.json`：前端过滤列表并用未隐藏容器判定状态胶囊高亮，服务端 `buildNotices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 原始计数与卡片副文案「N 未运行」仍按全部容器统计。排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
+5. 提醒列表由 `src/domain/health-policy.mjs` 汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 经 `src/application/preferences-service.mjs` 校验后持久化到 `DATA_DIR/hidden-containers.json`（原子写，并统一失效指标缓存）：前端过滤列表并用未隐藏容器判定状态胶囊高亮，服务端 `buildNotices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 原始计数与卡片副文案「N 未运行」仍按全部容器统计。排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
 
 完整部署 compose、后端路由、返回结构、前端结构与验收细则见 [`docs/architecture.md`](docs/architecture.md)。文档校验与新页流程见 [`docs/usage.md`](docs/usage.md)，导航见 [`docs/index.md`](docs/index.md)。
 
 ## 关键问题与方案
+
+### 问题：单文件膨胀、阈值与缓存失效散落
+
+**TL;DR**：按《The Pragmatic Programmer》的 DRY / 正交 / 契约边界拆成零依赖模块化单体：`server.mjs` 只做组合根，共享契约唯一真源，写接口统一由 preferences-service 失效缓存。
+
+- 问题：`server.mjs` 987 行、`public/app.js` 1367 行混杂路由/采集/策略/渲染；阈值、上限与正则散落在前后端多处，4 个写接口各自清 `metricsCache`，改一处容易漏另一处。
+- 根因：缺少稳定的模块边界与单一真源；HTTP、领域策略、IO 适配器耦合在同一文件。
+- 解决：新增 `shared/contract.mjs`（`THRESHOLDS` 区分状态胶囊 75/90 与提醒 90/95、`SEVERITY_ORDER`、`LIMITS`、校验正则）；后端按 `http → application → domain` 分层，`adapters` 封装所有 IO；`preferences-service` 统一校验、原子写并调用 `invalidateMetricsCache()`；前端拆为原生 ESM 的 `runtime` / `render` / `views/*` 等模块，DOM 与 API 语义不变。
+- 预防：新增阈值/上限/校验只改 `shared/contract.mjs`；领域模块禁止 IO，新增 IO 只能进 `src/adapters/`；写操作统一走应用服务并在成功后失效缓存；验收对照 320/360/390/768/1024/1440 布局与核心交互脚本。
 
 ### 问题：网络卡显示的是容器网卡流量，不是 NAS 上游 WAN
 
@@ -57,7 +76,7 @@ nas-performance/
 
 - 问题：监控页常驻轮询会持续读 `/proc`、访问 Docker socket，页面关闭或切后台后仍消耗 NAS 资源。
 - 根因：后端定时器或前端不判断 `document.visibilityState` 的轮询不会随页面生命周期停止。
-- 解决：`server.mjs` 不创建后台采样定时器；`public/app.js` 仅在页面可见、未暂停时每 2 秒请求，`visibilitychange` / `pagehide` / `pageshow` 自动暂停/恢复，后台超过 8 秒返回时清空历史趋势点；用户手动暂停也停止轮询。
+- 解决：`server.mjs` 不创建后台采样定时器；`public/js/runtime.js` 仅在页面可见、未暂停时每 2 秒请求，`visibilitychange` / `pagehide` / `pageshow` 自动暂停/恢复，后台超过 8 秒返回时清空历史趋势点；用户手动暂停也停止轮询。
 - 预防：任何新增指标必须走 `/api/metrics` 按需采集路径，不要在模块初始化或 `setInterval` 中主动采集。
 
 ### 问题：忽略的提醒在重启后重新出现

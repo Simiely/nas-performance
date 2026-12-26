@@ -1,6 +1,6 @@
 {
   "name": "nas-performance",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Tools Center NAS 性能监控：Apple HIG 暗色仪表盘（运行时间/CPU/内存/Docker 健康/外挂硬盘占用/WAN/温度/提醒），Node 零依赖",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.mjs 8100",
-    "check": "node --check server.mjs && node --check net-exporter.mjs && node --check public/app.js && node --check test/api.test.mjs",
+    "check": "node scripts/check.mjs",
     "test": "node --test test/*.test.mjs"
   }
 }
