@@ -1,0 +1,182 @@
+# nas-performance · 架构与路由规划
+
+## 1. 定位
+
+部署在 Tools Center 里的 `app` 型工具，公开只读展示 NAS 与 Tools Center 的实时运行状态：
+
+- 工具 ID：`nas-performance`
+- 入口：`server.mjs`
+- 健康检查：`/health`
+- 访问地址：`http://<NAS_IP>:2626/tool/nas-performance/`
+- 平台端口：`8100`（由 Tools Center 分配并登记于 `tools-center/docs/ports.md`，`manifest.json` 声明）
+- 外部依赖：零（只用 Node 标准库 + 前端原生 Canvas/CSS）
+
+## 2. 总体架构
+
+```
+浏览器 /tool/nas-performance/
+        │  GET /api/metrics（每 2 秒）
+        ▼
+Tools Center 反向代理（剥离 /tool/nas-performance 前缀）
+        ▼
+nas-performance app（127.0.0.1:8100）
+  ├─ server.mjs  —— HTTP 路由 / 指标采集 / 静态文件分发
+  ├─ /proc/stat             → CPU 使用率 / 每核使用率
+  ├─ /proc/cpuinfo          → CPU 型号 / 核心数
+  ├─ /proc/meminfo          → 内存 / Swap
+  ├─ /sys/fs/cgroup/...     → 容器内存限制（可选）
+  ├─ /proc/uptime           → 运行时长
+  ├─ /app/data/host-net.sock → host 网络 sidecar 读取路由器 WAN 口收发计数（非容器网卡）
+  ├─ fs.statfsSync()        → /app/tools 与 /app/data 容量
+  ├─ /sys/class/thermal、hwmon → 温度与传感器（当前 NAS 容器可读）
+  ├─ smartctl / 磁盘设备     → SMART（容器内不可用，明确显示「需宿主权限」）
+  ├─ 127.0.0.1:8080/api/tools → Tools Center 工具运行状态
+  └─ http://docker-proxy:2375 → Docker 只读代理（全部容器列表 + 统计）
+```
+
+### Docker 只读代理部署（NAS compose 追加）
+
+`nas-performance` 默认请求 `DOCKER_PROXY_URL`（默认 `http://docker-proxy:2375`）；在同一 compose 项目中追加只读代理，不暴露宿主机端口：
+
+```yaml
+services:
+  docker-proxy:
+    image: ghcr.io/tecnativa/docker-socket-proxy:lts
+    container_name: tools-center-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+      PING: "1"
+      VERSION: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+```
+
+- 代理只允许 GET/HEAD 与 `/containers/*`（`POST=0` 拒绝所有写操作），不需要给主容器挂载 Docker socket。
+- 主容器 `web` 可选加 `DOCKER_PROXY_URL=http://docker-proxy:2375`；不设置时代码默认就是该地址。
+- 代理不可用时页面明确显示「Docker 只读代理未连接」和具体原因，不影响 CPU/内存/温度等其他指标。
+- 若镜像拉取失败，可将镜像改为 `tecnativa/docker-socket-proxy:lts`；若日志提示 socket 被 SELinux/AppArmor 拦截，再评估为该容器加最小权限策略。
+
+### 路由器 WAN 流量采集 sidecar（NAS compose 追加）
+
+宿主机是 iStoreOS 路由器（默认路由接口由 sidecar 自动识别，当前为 `eth0`）；容器内 `/proc/net/dev` 只能看到 Tools Center 容器自己的网卡，所以 WAN 统计由 host 网络命名空间的只读 sidecar 提供。sidecar 只读 `/proc/net/dev` 与 `/proc/net/route`，按默认路由自动识别 WAN 口（可用 `WAN_IFACE` 覆盖），通过共享数据卷的 Unix socket `/app/data/host-net.sock` 响应请求，不监听 TCP 端口、不挂 Docker socket；只有 `/api/metrics` 被请求时才读取，无后台定时采样。
+
+```yaml
+services:
+  nas-net-collector:
+    image: ghcr.io/simiely/tools-center:main
+    container_name: tools-center-net-collector
+    user: root
+    network_mode: host
+    restart: unless-stopped
+    entrypoint: ["node", "/app/tools/nas-performance/net-exporter.mjs"]
+    environment:
+      - NET_SOCKET=/app/data/host-net.sock
+      # 可选：默认按默认路由自动识别（当前为 eth0）
+      # - WAN_IFACE=eth0
+    volumes:
+      - /path/to/tools-center/tools:/app/tools:ro
+      - /path/to/tools-center/data:/app/data
+```
+
+- `nas-net-collector` 与 `web` 必须共享同一个数据卷（示例中的 `/path/to/tools-center/data` → `/app/data`），以传递 Unix socket。
+- 采集器未启动时，网络卡显示「WAN 不可用」与「WAN 采集器未连接」，不再回退展示容器网卡，避免把容器流量误当整机 WAN。
+
+### 数据边界
+
+- 容器内可真实获取：CPU、内存、运行时长、挂载目录容量、Tools Center 工具状态、温度（实测当前 NAS 容器可读 thermal/hwmon）。
+- 通过 Docker 只读代理可获取：全部 Docker 容器名称、镜像、状态/健康、CPU 占比、内存占用与上限、容器网络累计字节数。
+- 通过 host 网络 sidecar 可获取：路由器 WAN 口（默认路由接口）的上行/下行实时速率与累计字节数。
+- 容器内通常不可获取：硬盘 SMART、其他非路由网卡信息；页面明确显示「需宿主权限」或「不可用」而不是伪造。
+- 所有接口只读，不提供命令执行、文件写入、管理密码、Docker socket 或 AI 令牌操作。
+
+## 3. 后端路由
+
+| 方法 | 路径 | 返回 | 说明 |
+|---|---|---|---|
+| GET | `/health` | `{"ok":true,"ts":...}` | 平台健康检查 |
+| GET | `/api/metrics` | 指标 JSON 快照 | 页面每 2 秒调用；500ms 缓存防抖 |
+| GET | `/`、`/index.html` | HTML | 监控大屏页面 |
+| GET | `/style.css` | CSS | Apple HIG 暗色 Graphite 样式（系统字体、材质卡片、连续圆角） |
+| GET | `/app.js` | JS | 轮询、趋势图、渲染与交互 |
+| POST | `/api/notices/ignore` | `{"ok":true,"id":"...","ignoredNoticeCount":N}` | 持久化忽略某条提醒（写入 `/app/data/ignored-notices.json`） |
+| POST | `/api/notices/restore` | `{"ok":true,"ignoredNoticeCount":0}` | 清空已忽略提醒，恢复全部提醒 |
+| 其他 | `*` | 404 JSON | 不暴露其他文件 |
+
+`server.mjs` 只监听 `127.0.0.1:<argv[2]>`，生产环境由 Tools Center 反代访问；直接访问端口不可从外部进入。
+
+采集是纯按需的：进程内没有后台采样定时器，`/health` 只返回存活状态，只有收到 `/api/metrics` 请求时才读取 `/proc`、`statfs`、Tools Center 工具列表等（500ms 缓存合并并发请求）。没有页面打开时不会采集指标。
+
+### `/api/metrics` 返回结构
+
+```jsonc
+{
+  "ok": true,
+  "ts": 1790000000000,
+  "generatedAt": "2026-12-26T...",
+  "system": { "cpuModel": "...", "cores": 8, "loadavg": [0.2, 0.1, 0.05], "uptimeSec": 123456, "tcVersion": "0.16.0", "runtime": "Tools Center Docker 容器" },
+  "cpu": { "usagePct": 12.3, "perCorePct": [10, 14, ...], "load1": 0.2, "load5": 0.1, "load15": 0.05, "cores": 8 },
+  "memory": { "totalBytes": 0, "usedBytes": 0, "availableBytes": 0, "usagePct": 0, "swapTotalBytes": 0, "swapUsedBytes": 0, "cgroup": null },
+  "storage": [
+    { "key": "tools", "label": "工具目录 /app/tools", "path": "/app/tools", "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 },
+    { "key": "data",  "label": "数据目录 /app/data",  "path": "/app/data",  "ok": true, "totalBytes": 0, "usedBytes": 0, "freeBytes": 0, "usagePct": 0 }
+  ],
+  "network": { "scope": "wan", "available": true, "interface": "eth0", "rxBytesPerSec": 0, "txBytesPerSec": 0, "rxTotalBytes": 0, "txTotalBytes": 0, "interfaces": ["eth0", "eth1", "..."] },
+  "notices": [
+    { "id": "docker:stopped:navidrome", "severity": "info", "category": "docker", "title": "容器已停止：navidrome", "detail": "Exited (0) 10 days ago" }
+  ],
+  "ignoredNoticeCount": 0,
+  "thermal": { "available": false, "reason": "容器内未暴露温度传感器（需挂载宿主机 /sys/class/thermal）", "sensors": [] },
+  "smart": { "available": false, "reason": "容器内无 smartctl / 磁盘设备访问权限（需宿主机采集）", "disks": [] },
+  "tools": { "available": true, "total": 2, "running": 2, "healthy": 2, "items": [ { "id": "trae-credits", "name": "积分仪表盘", "type": "app", "status": "running", "health": "ok", "paused": false, "port": 8133, "url": "/tool/trae-credits/" } ] },
+  "docker": {
+    "available": true, "source": "docker-socket-proxy",
+    "total": 6, "running": 4, "healthy": 3, "unhealthy": 1, "pending": 0, "stopped": 2,
+    "items": [
+      { "id": "aaaaaaaaaaaa", "name": "media-server", "image": "ghcr.io/example/media-server:1.4", "state": "running", "status": "Up 3 hours (unhealthy)", "health": "unhealthy", "statsAvailable": true, "cpuPct": 8.6, "memBytes": 692000000, "memLimitBytes": 2147483648, "memPct": 32.2, "netRxBytes": 123456789, "netTxBytes": 23456789 }
+    ]
+  }
+}
+```
+
+- Docker CPU 口径：`(cpu_delta / system_delta) * 100`，与整机 CPU 磁贴同为「占整机 0–100%」，不是 `docker stats` 单核 100% 口径。
+- Docker 内存口径：`memory_stats.usage - 缓存`（优先 `total_inactive_file`，兼容 `inactive_file` / `cache`）；无内存上限时 `memLimitBytes=null`。
+- Docker 列表每 3 秒缓存一次；运行中容器以 4 并发请求 `/containers/{id}/stats?stream=false&one-shot=1`（单请求超时 3000ms，避免等待 Docker 默认两个采样周期导致多容器超时），CPU 用本服务上一次快照与本次快照的差值按整机占比计算；列表失败时 `available=false` 并返回可读错误。
+
+## 4. 前端结构（Apple HIG 暗色 Graphite 版）
+
+- 视觉方向：按 Apple Human Interface Guidelines 重构的暗色 Graphite 界面。系统暗色材质（页面 `#050607`、分组卡片 `#1c1c1e`、次级卡片 `#2c2c2e`）、系统字体栈（SF Pro / PingFang SC / Segoe UI）、`-0.02em~-0.045em` 标题与数字字距、统一 18–20px 连续圆角、发丝分隔线；绿色 / 蓝色 / 橙色 / 红色状态色仅用于语义，强调色为青绿 `#5fe0d0`。
+- 信息层级（按用户确认的优先级）：
+  1. 全宽半透明毛玻璃粘性导航栏（48px 移动 / 56px 桌面）：品牌 mark + 标题、连接状态胶囊（实时连接 / 已暂停 / 后台暂停 / 连接中断）、桌面时钟与更新时间、右侧 44×44pt 圆形图标按钮（暂停/继续、全屏/退出全屏，含 `aria-label` 与 `title`）。
+  2. 四个核心指标以 2×2 磁贴置顶：CPU 使用率、内存、运行时间（`/proc/uptime`）、Docker 健康度（全部 Docker 容器的运行中/总数、异常/未运行状态）。每卡使用标签 12.5–13px、大数字 40–42px（等宽数字 `tabular-nums`）、状态胶囊、12px 辅助说明；行高对齐（移动端 128px，桌面 145px）。
+  3. 「网络使用」与「温度」常驻卡片并排：网络卡展示路由器 WAN 口（默认路由接口，如 `eth0 · WAN 口`）的 WAN 下行 / WAN 上行实时速率（大号数字）+ 累计字节数；采集器未连接时显示 `--` 与「WAN 不可用」。温度卡展示最高温度（40–42px 等宽数字 + °C 单位）、状态胶囊（正常 / 偏高 ≥70°C / 告警 ≥85°C / 不可用）、传感器数量与按芯片分组的代表传感器胶囊（最高 4 个，完整传感器列表放在 `title` 中）。桌面两卡同高并排（网络较宽、温度较窄），≤900px 自动上下堆叠；温度数据不可用时显示 `--` 与「需宿主权限」占位。
+  4. Docker 容器列表（全部宿主机容器）：按异常/检测中/运行中/已暂停/已停止排序；每行含语义状态点、容器名、状态文字（健康 / 运行中 / 异常 / 已暂停 / 已停止）、CPU 整机占比与内存占用（有上限时显示上限和百分比）；`tools-center` 容器可点击进入 Tools Center 首页。代理未连接时显示明确错误占位，不伪造数据。
+  5. 「值得注意」常驻卡片：汇总值得注意的报错与信息（Docker 不可用、容器异常/重启/暂停/已停止、容器统计失败、Tools Center 不可用、WAN 不可用、温度 ≥70°C、CPU/内存 ≥90%、存储 ≥90%）；每条有稳定 ID，可点「忽略」持久化到 `/app/data/ignored-notices.json`，被忽略的 ID 后续不再出现在 `notices` 中，直到点击「恢复已忽略」。空状态显示绿色圆点「当前没有值得注意的异常或提醒」。
+  6. CPU / 内存趋势图：Canvas 仅保留 0/50/100 三条水平网格线、11px 轴标签、2px 圆角折线 + 青绿渐隐填充、轻触/悬停毛玻璃 tooltip。
+  7. 常驻「注意事项」脚注：网络统计路由器 WAN 口（由宿主机网络命名空间只读采集）、CPU/内存为整机 `/proc` 视图、Docker 数据经只读代理读取、温度取容器可见 thermal/hwmon 最高值、SMART 需宿主机权限当前不可用、采集失败保留旧数据并自动重试、仅页面打开且前台时每 2 秒采样。
+  8. 存储、运行环境、Tools Center 工具收进默认折叠的「更多指标」`<details>`（52px 触控摘要行），展开为两列分组子卡；Tools Center 工具保留原有可点击直达链接。
+- 报错与异常态：`alertBar` 位于导航栏下方，橙色/红色 Apple 风格内联横幅（仅采集失败时出现，恢复后自动隐藏）；网络类错误统一转中文「无法连接采集接口」，保留旧数据。
+- Docker 健康度口径：`running/total` 统计全部 Docker 容器；健康容器为 `running` 且非 `unhealthy`/`starting`；`unhealthy` 归为异常，`starting` 归为检测中，未运行容器归入已停止。Tools Center 工具运行状态单独列在「更多指标」中，不混入 Docker 健康数。
+- 无障碍与可读性：正文最小字号 11px（无 10.5px 及以下文本）；关键文字对比度按 WCAG AA 校准；全部按钮与工具行触控区 ≥44×44px；`focus-visible` 青绿描边；`prefers-reduced-motion` 下关闭动画与过渡；支持 `viewport-fit=cover` 与 `env(safe-area-inset-*)`。
+- 响应式实测（Edge Headless CDP，Docker 模拟 6 个容器）：
+  - 390×844：页面总高约 1622px；首屏完整呈现四核心磁贴 + 网络 + 温度 + Docker 列表开头；无横向溢出、无裁剪文本、无 <11px 文本。
+  - 360×800：总高约 1598px；320×800：总高约 1610px；均无横向溢出，320 下自动隐藏状态胶囊圆点并缩小运行时间字号。
+  - 1440×900 桌面：6 个容器时总高约 1043px（容器增多时页面自然滚动）；4 列磁贴 + 网络/温度并排卡 + Docker 容器列表与趋势图并排 + 注意事项 + 更多指标；无溢出与文本裁剪。
+- `app.js`：
+  - 每 2 秒 `fetch(__BASE__ + "/api/metrics")`，失败保留旧数据并显示 `alertBar` 与重试提示，成功后自动清除。
+  - 保存最近 60 个采样点，Canvas 绘制 CPU（`#5fe0d0`，渐隐填充）与内存（`#64d2ff`）双折线。
+  - 暂停/继续、全屏切换按钮为 SVG 图标并同步 `aria-label`；暂停时停止轮询且连接胶囊变橙色。
+- 采集生命周期：
+  - 仅当页面处于前台可见时每 2 秒请求 `/api/metrics`；用户可手动暂停（实测暂停 4 秒 0 请求）。
+  - `visibilitychange` / `pagehide` / `pageshow` 自动在后台暂停轮询、回到前台立即恢复并补采一次（实测隐藏 4 秒 0 请求）；后台隐藏超过 8 秒后返回时清空历史点，避免趋势图把空档按等距时间绘制。
+  - 页面从未打开或关闭后，前端不再发请求；后端本身也没有后台定时采样。
+
+## 5. 验收标准
+
+1. 部署 `type=app` 成功，工具 `running` 且 `health=ok`。
+2. `/tool/nas-performance/` 返回 HTML，页面 2 秒刷新后 CPU/内存/存储/网络/温度/工具状态有真实数据。
+3. `/api/metrics` 返回合法 JSON，无敏感字段。
+4. 页面无外部 CDN 请求、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本。
+5. 温度/SMART/Docker 只读代理无法获取时显示明确占位说明，不伪造数据；Docker 代理可用时能看到全部容器状态及 CPU/内存占用。
+6. 工具列表所有 `<a class="tool-row">` 的 `href` 为根路径 `/tool/<id>/`，四项均返回 HTTP 200 且点击可正确跳转。

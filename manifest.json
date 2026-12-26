@@ -1,0 +1,15 @@
+{
+  "id": "nas-performance",
+  "name": "NAS 性能监控",
+  "desc": "实时展示 NAS 容器可见的 CPU、内存、存储、网络与 Tools Center 工具运行状态（深色监控大屏）",
+  "group": "监控",
+  "icon": "📊",
+  "runtime": "node",
+  "entry": "server.mjs",
+  "port": 8100,
+  "_portNote": "端口 8100 由 tools-center 统一分配，改动前查 tools-center/docs/ports.md 登记表；改端口必须同步登记表、manifest 与 README/AGENTS",
+  "health": "/health",
+  "dataFiles": [
+    "data/**"
+  ]
+}

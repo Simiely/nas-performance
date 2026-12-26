@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050607">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>NAS 监控</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231c1c1e'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%235fe0d0'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <div class="brand-text"><b><span class="brand-full">NAS 性能监控</span><span class="brand-short">NAS 监控</span></b></div>
+      </div>
+      <div class="top-actions">
+        <div class="conn" id="connPill"><span class="conn-dot"></span><span id="connText">连接中</span></div>
+        <div class="clock"><b id="clock">--:--:--</b><span id="updatedText">等待首次采样</span></div>
+        <div class="top-buttons">
+          <button id="toggleBtn" class="icon-btn" type="button" aria-label="暂停自动刷新" title="暂停自动刷新">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>
+          </button>
+          <button id="fsBtn" class="icon-btn" type="button" aria-label="全屏显示" title="全屏显示">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <div class="alert-bar" id="alertBar" role="status" hidden></div>
+
+    <main>
+      <!-- 四个核心指标：CPU / 内存 / 运行时间 / Docker 健康度 -->
+      <section class="vitals-grid" aria-label="核心指标">
+        <article class="card tile cpu-tile">
+          <header class="tile-head">
+            <span class="tile-label">CPU 使用率</span>
+            <span class="state" id="cpuState">等待</span>
+          </header>
+          <div class="tile-value"><span id="cpuPct">--</span><small>%</small></div>
+          <div class="tile-sub" id="cpuSub">等待采样</div>
+        </article>
+
+        <article class="card tile mem-tile">
+          <header class="tile-head">
+            <span class="tile-label">内存</span>
+            <span class="state" id="memState">等待</span>
+          </header>
+          <div class="tile-value"><span id="memPct">--</span><small>%</small></div>
+          <div class="bar"><i id="memBar"></i></div>
+          <div class="tile-sub" id="memSub">等待采样</div>
+        </article>
+
+        <article class="card tile uptime-tile">
+          <header class="tile-head">
+            <span class="tile-label">运行时间</span>
+          </header>
+          <div class="tile-value uptime-value"><span id="uptimeMain">--</span><small id="uptimeRest"></small></div>
+          <div class="tile-sub" id="uptimeSub">系统已连续运行</div>
+        </article>
+
+        <article class="card tile docker-tile">
+          <header class="tile-head">
+            <span class="tile-label">Docker 健康</span>
+            <span class="state" id="dockerState">等待</span>
+          </header>
+          <div class="tile-value"><span id="dockerRun">--</span><small>/<span id="dockerTotal">--</span></small></div>
+          <div class="tile-sub" id="dockerSub">等待数据</div>
+        </article>
+      </section>
+
+      <!-- 网络使用与温度 -->
+      <section class="status-grid" aria-label="网络与温度">
+        <article class="card panel net-panel">
+          <header class="panel-head">
+            <h2 class="panel-title">网络使用</h2>
+            <span class="sub" id="netIface">WAN 口</span>
+          </header>
+          <div class="net-grid">
+            <div class="net-item">
+              <div class="net-top">
+                <span class="net-icon down" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span>
+                <span class="net-label">WAN 下行</span>
+              </div>
+              <b id="netRx">--</b>
+              <em>累计 <span id="rxTotal">--</span></em>
+            </div>
+            <div class="net-item">
+              <div class="net-top">
+                <span class="net-icon up" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span>
+                <span class="net-label">WAN 上行</span>
+              </div>
+              <b id="netTx">--</b>
+              <em>累计 <span id="txTotal">--</span></em>
+            </div>
+          </div>
+        </article>
+
+        <article class="card panel temp-panel">
+          <header class="panel-head">
+            <h2 class="panel-title">温度</h2>
+            <span class="state idle" id="thermalState">等待</span>
+          </header>
+          <div class="temp-body">
+            <div class="temp-primary">
+              <span class="temp-value"><b id="thermal">--</b><small id="thermalUnit">°C</small></span>
+              <span class="temp-label" id="thermalSub">等待采样</span>
+            </div>
+            <div class="sensor-list" id="thermalSensors">--</div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 值得注意：动态报错与提醒，可单条忽略 -->
+      <section class="card panel notices-panel" aria-label="值得注意">
+        <header class="panel-head notices-head">
+          <div class="notices-head-left">
+            <h2 class="panel-title">值得注意</h2>
+            <span class="notice-badge" id="noticeBadge" hidden>0</span>
+          </div>
+          <button class="notice-restore" id="noticeRestoreBtn" type="button" hidden title="恢复所有已忽略的提醒">恢复已忽略</button>
+        </header>
+        <div id="noticeList" class="notice-list" aria-live="polite"><div class="notice-empty">等待采样</div></div>
+      </section>
+
+      <section class="main-grid">
+        <article class="card panel docker-panel">
+          <header class="panel-head">
+            <h2 class="panel-title">Docker 容器</h2>
+            <div class="tools-count"><b id="dockerRunHeader">--</b><span>/ <span id="dockerTotalHeader">--</span> 运行中</span></div>
+          </header>
+          <div id="dockerList" class="tool-list"><div class="empty">等待数据</div></div>
+          <div class="panel-note" id="dockerNote">通过只读 Docker 代理读取全部容器状态与资源占用</div>
+        </article>
+
+        <article class="card panel chart-panel">
+          <header class="panel-head">
+            <h2 class="panel-title">CPU / 内存趋势</h2>
+            <div class="legend"><span><i class="cpu"></i>CPU</span><span><i class="mem"></i>内存</span></div>
+          </header>
+          <div class="chart-wrap"><canvas id="loadCanvas"></canvas><div class="chart-tip" id="loadTip" hidden></div></div>
+          <div class="chart-foot"><span id="loadSub">最近 0 / 60 个采样点 · 2 秒/次</span><span class="chart-window">窗口 2 分钟</span></div>
+        </article>
+      </section>
+
+      <!-- 注意事项：口径说明与报错策略 -->
+      <section class="notes-panel" aria-label="注意事项">
+        <h2 class="notes-title">注意事项</h2>
+        <ul class="notes-list">
+          <li id="noteNetwork">网络统计路由器 WAN 口 <span id="noteNetIface">eth0</span> 实时出入流量，由宿主机网络命名空间只读采集。</li>
+          <li>CPU / 内存取自整机 /proc 视图；Docker 容器经只读代理读取，CPU 为整机占比。</li>
+          <li>温度取容器可见 thermal / hwmon 最高值；硬盘 SMART 需宿主机权限，当前<span id="noteSmart">不可用</span>。</li>
+          <li>采集失败时保留上次数据并自动重试；仅页面打开且位于前台时每 2 秒采样。</li>
+        </ul>
+      </section>
+
+      <!-- 次要指标默认折叠 -->
+      <details class="card more-panel" id="morePanel">
+        <summary class="more-summary-row">
+          <span class="panel-title">更多指标</span>
+          <span class="more-summary" id="moreSummary">存储 · 运行环境 · 工具</span>
+          <span class="more-arrow" aria-hidden="true"></span>
+        </summary>
+        <div class="more-body">
+          <div class="more-grid">
+            <section class="subcard">
+              <header class="subcard-head"><span>存储</span><span class="sub">/app/tools · /app/data</span></header>
+              <div class="sub-value"><b id="diskUsed">--</b><span id="diskTotal">共 --</span><span class="accent" id="diskPct">--</span></div>
+              <div class="bar thin"><i id="storageBar" class="storage"></i></div>
+              <div class="tiny-row"><span>可用 <b id="diskFree">--</b></span><span>共用文件系统</span></div>
+            </section>
+
+            <section class="subcard env-card">
+              <header class="subcard-head"><span>运行环境</span><span class="sub" id="runtime">--</span></header>
+              <dl class="kv">
+                <div><dt>处理器</dt><dd id="sysCpu">--</dd></div>
+                <div><dt>核心 / 负载</dt><dd><span id="cores">--</span> 核 · <span id="loadDetail">--</span></dd></div>
+                <div><dt>运行时</dt><dd><span id="sysNode">--</span> · Tools Center <span id="sysTcVersion">--</span></dd></div>
+                <div><dt>内存视图</dt><dd id="sysMem">--</dd></div>
+                <div><dt>硬盘 SMART</dt><dd class="muted" id="smartReason">需宿主权限</dd></div>
+              </dl>
+            </section>
+
+            <section class="subcard tools-card">
+              <header class="subcard-head">
+                <span>Tools Center 工具</span>
+                <span class="sub"><b id="toolOnline">--</b> / <span id="toolTotal">--</span> 在线</span>
+              </header>
+              <div id="toolList" class="tool-list compact-tools"><div class="empty">等待数据</div></div>
+            </section>
+          </div>
+        </div>
+      </details>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
