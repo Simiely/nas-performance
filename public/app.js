@@ -556,50 +556,64 @@
     if (tile) tile.setAttribute("aria-label", `更多信息：${flat}，点击查看`);
   }
 
-  // 外挂硬盘：每块宿主机外挂盘分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
+  // 外挂硬盘：每块宿主机外挂盘单独一张卡片，分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
+  function diskCardHtml({ label, path, stateText, stateCls, body }) {
+    const pathHtml = path ? `<span class="disk-path">${esc(path)}</span>` : "";
+    return `<article class="card panel disk-panel" aria-label="${esc(label)} 状态">
+      <header class="panel-head">
+        <div class="disk-title"><h2 class="panel-title">${esc(label)}</h2>${pathHtml}</div>
+        <span class="state ${esc(stateCls)}">${esc(stateText)}</span>
+      </header>
+      <div class="disk-body">${body}</div>
+    </article>`;
+  }
   function renderStorage(rawStorage, errorMessage) {
     const list = Array.isArray(rawStorage) ? rawStorage.filter(Boolean) : [];
-    const mountsEl = $("diskMounts");
-    if (!mountsEl) return;
+    const cardsEl = $("diskCards");
+    if (!cardsEl) return;
     if (errorMessage) {
-      setState("diskState", "加载失败", "bad");
-      mountsEl.innerHTML = `<div class="disk-mount bad"><div class="disk-mount-empty">${esc(errorMessage)}</div></div>`;
+      cardsEl.innerHTML = diskCardHtml({
+        label: "外挂硬盘", stateText: "加载失败", stateCls: "bad",
+        body: `<div class="disk-err">${esc(errorMessage)}</div>`,
+      });
       state.storageSummary = "硬盘读取失败";
       updateMoreSummary();
       return;
     }
     if (!list.length) {
-      setState("diskState", "未发现", "idle");
-      mountsEl.innerHTML = `<div class="disk-mount"><div class="disk-mount-empty">未发现外挂硬盘</div></div>`;
+      cardsEl.innerHTML = diskCardHtml({
+        label: "外挂硬盘", stateText: "未发现", stateCls: "idle",
+        body: `<div class="disk-err">未发现外挂硬盘</div>`,
+      });
       state.storageSummary = "未发现硬盘";
       updateMoreSummary();
       return;
     }
     const okList = list.filter((x) => x.ok !== false);
     const failed = list.filter((x) => x.ok === false);
-    if (failed.length) setState("diskState", okList.length ? "部分异常" : "加载失败", "bad");
-    else setState("diskState", "健康", "");
-    mountsEl.innerHTML = list.map((st) => {
+    cardsEl.innerHTML = list.map((st) => {
       const loaded = st.ok !== false;
-      const label = String(st.label || st.key || "挂载点");
+      const label = String(st.label || st.key || "外挂硬盘");
       const mountPath = String(st.path || "");
-      const pct = clamp(num(st.usagePct) ?? 0, 0, 100);
-      const pctCls = !loaded ? "bad" : pct >= 95 ? "bad" : pct >= 90 ? "warn" : "";
-      const id = `<span class="disk-mount-id"><i class="tool-dot ${loaded ? "" : "bad"}" aria-hidden="true"></i><span class="disk-mount-name">${esc(label)}</span>${mountPath ? `<span class="disk-mount-path">${esc(mountPath)}</span>` : ""}</span>`;
       if (!loaded) {
-        return `<div class="disk-mount bad">
-          <div class="disk-mount-row">${id}<span class="disk-mount-pct bad">未加载</span></div>
-          <div class="disk-mount-err" title="${esc(st.error || "")}">${esc(st.error || "挂载点不可读")}</div>
-        </div>`;
+        return diskCardHtml({
+          label, path: mountPath, stateText: "未加载", stateCls: "bad",
+          body: `<div class="disk-err" title="${esc(st.error || "")}">${esc(st.error || "挂载点不可读")}</div>`,
+        });
       }
+      const pct = clamp(num(st.usagePct) ?? 0, 0, 100);
+      const pctCls = pct >= 95 ? "bad" : pct >= 90 ? "warn" : "";
       const used = fmtBytes(st.usedBytes);
       const total = fmtBytes(st.totalBytes);
       const free = fmtBytes(st.freeBytes);
-      return `<div class="disk-mount" title="${esc(label)} · 已用 ${esc(used)} / 共 ${esc(total)} · 剩余 ${esc(free)}">
-        <div class="disk-mount-row">${id}<span class="disk-mount-pct ${pctCls}">${pct.toFixed(1)}%</span></div>
-        <div class="disk-mount-sub">已用 <b>${esc(used)}</b> / 共 ${esc(total)}</div>
-        <div class="bar thin"><i class="storage" style="width:${pct.toFixed(1)}%"></i></div>
-      </div>`;
+      return diskCardHtml({
+        label, path: mountPath,
+        stateText: pct >= 95 ? "空间不足" : "健康", stateCls: pctCls,
+        body: `<div class="disk-value" title="${esc(label)} · 已用 ${esc(used)} / 共 ${esc(total)} · 剩余 ${esc(free)}"><b>${pct.toFixed(1)}</b><small>%</small></div>
+          <div class="disk-sub">已用 <b>${esc(used)}</b> / 共 ${esc(total)}</div>
+          <div class="disk-meta">剩余 ${esc(free)}</div>
+          <div class="bar"><i class="storage ${pctCls}" style="width:${pct.toFixed(1)}%"></i></div>`,
+      });
     }).join("");
     state.storageSummary = failed.length
       ? `硬盘 ${okList.length}/${list.length} 正常`
@@ -1227,7 +1241,7 @@
     });
     $("dockerSheet").addEventListener("keydown", (ev) => trapSheetTab($("dockerSheet"), ev, closeDockerSheet));
 
-    // 更多信息方形卡片 → 运行环境与 Tools Center 工具弹窗
+    // 更多信息卡片 → 运行环境与 Tools Center 工具弹窗
     $("moreTile").addEventListener("click", openMoreSheet);
     $("moreCloseBtn").addEventListener("click", closeMoreSheet);
     $("moreSheet").addEventListener("click", (ev) => {

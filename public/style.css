@@ -73,7 +73,7 @@ a { -webkit-tap-highlight-color: transparent; }
 
 .shell {
   width: 100%;
-  max-width: 1024px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 0 24px 34px;
 }
@@ -96,7 +96,7 @@ a { -webkit-tap-highlight-color: transparent; }
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  max-width: 1024px;
+  max-width: 1200px;
   height: 100%;
   margin: 0 auto;
   padding: 0 24px;
@@ -468,12 +468,15 @@ button.tile {
 
 /* ---------- network + temperature ---------- */
 .status-grid {
+  --status-card-h: 158px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 14px;
   align-items: stretch;
 }
+.status-grid .card { min-height: var(--status-card-h); }
+.disk-cards { display: contents; }
 .net-panel {
   margin-bottom: 0;
   padding: 16px 18px 15px;
@@ -617,85 +620,57 @@ button.tile {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- disk mounts (healthy + per-mount usage) ---------- */
+/* ---------- disk cards (one card per external disk) ---------- */
 .disk-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   margin-bottom: 0;
   padding: 14px 18px 15px;
 }
-.disk-head {
+.disk-title {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.disk-lead {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  gap: 7px;
   min-width: 0;
 }
-.disk-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 auto;
-  border-radius: 10px;
-  background: rgba(118, 118, 128, 0.2);
-  color: var(--secondary);
-}
-.disk-lead .panel-title { font-size: 14px; }
-.disk-mounts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px 28px;
-  margin-top: 11px;
-}
-.disk-mount { min-width: 0; }
-.disk-mount-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+.disk-title .panel-title { flex: 0 0 auto; }
+.disk-path {
   min-width: 0;
-}
-.disk-mount-id {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.disk-mount-name {
-  flex: 0 0 auto;
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--label);
-  white-space: nowrap;
-}
-.disk-mount-path {
-  min-width: 0;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.disk-mount-pct {
-  flex: 0 0 auto;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--label);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.disk-panel .panel-head { margin-bottom: 8px; }
+.disk-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
-.disk-mount-pct.warn { color: var(--orange); }
-.disk-mount-pct.bad { color: var(--red); }
-.disk-mount-sub {
-  margin-top: 2px;
+.disk-value {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+.disk-value b {
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  color: var(--label);
+}
+.disk-value small {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--secondary);
+}
+.disk-sub {
+  margin-top: 4px;
   font-size: 12px;
   line-height: 1.35;
   color: var(--tertiary);
@@ -704,17 +679,31 @@ button.tile {
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.disk-mount-sub b { font-weight: 600; color: var(--secondary); }
-.disk-mount .bar.thin { margin-top: 7px; }
-.disk-mount.bad .bar .storage { background: var(--red); }
-.disk-mount-err {
-  margin-top: 4px;
-  font-size: 11.5px;
-  line-height: 1.4;
+.disk-sub b { font-weight: 600; color: var(--secondary); }
+.disk-meta {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.disk-panel .bar { margin-top: auto; }
+.disk-panel .disk-sub + .bar { margin-top: auto; }
+.disk-panel .disk-meta + .bar { margin-top: 8px; }
+.disk-value + .bar { margin-top: 8px; }
+.disk-panel .bar .storage.warn { background: var(--orange); }
+.disk-panel .bar .storage.bad { background: var(--red); }
+.disk-err {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--red);
   overflow-wrap: anywhere;
 }
-.disk-mount-empty { font-size: 12px; color: var(--tertiary); }
+.disk-panel .state.idle + .disk-body .disk-err { color: var(--tertiary); }
 
 /* ---------- docker list (inside modal sheet) ---------- */
 .tools-count {
@@ -1475,23 +1464,18 @@ body.sheet-open { overflow: hidden; }
 }
 .docker-sheet-body .panel-note { margin-bottom: 6px; }
 
-/* ---------- more info square tile + modal ---------- */
-.more-row {
-  display: flex;
+/* ---------- more info tile (same size as status cards) + modal ---------- */
+.status-grid .more-tile {
+  width: 100%;
+  min-height: var(--status-card-h);
+  padding: 14px 18px 15px;
 }
-.more-row .more-tile {
-  width: 168px;
-  flex: 0 0 auto;
-  aspect-ratio: 1;
-  min-height: 0;
-  padding: 15px 15px 13px;
-}
-.more-tile .tile-head { margin-bottom: 10px; }
+.more-tile .tile-head { margin-bottom: 8px; }
 .more-tile-arrow { margin-top: -3px; }
 .more-tile-summary {
   margin-top: auto;
   font-size: 13px;
-  line-height: 1.35;
+  line-height: 1.45;
   font-weight: 600;
   color: var(--label);
   white-space: pre-line;
@@ -1503,7 +1487,7 @@ body.sheet-open { overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .more-tile .more-tile-hint {
-  margin-top: 5px;
+  margin-top: 3px;
   padding-top: 0;
   color: var(--tertiary);
 }
@@ -1602,9 +1586,7 @@ body.sheet-open { overflow: hidden; }
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
   .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .status-grid .net-panel,
-  .status-grid .disk-panel { grid-column: 1 / -1; }
-  .more-row { justify-content: center; }
+  .status-grid .net-panel { grid-column: 1 / -1; }
   .chart-wrap { min-height: 200px; height: 200px; }
 }
 
@@ -1656,21 +1638,21 @@ body.sheet-open { overflow: hidden; }
   .bar { margin-top: 7px; }
   .bar + .tile-sub { padding-top: 5px; }
 
-  /* 网络使用与温度 */
-  .status-grid { gap: 11px; margin-bottom: 11px; }
-  .net-panel { margin-bottom: 0; padding: 15px 15px 14px; }
-  .net-panel .panel-head { margin-bottom: 10px; }
+  /* 网络使用、两块硬盘与温度 */
+  .status-grid { --status-card-h: 132px; gap: 11px; margin-bottom: 11px; }
+  .net-panel { margin-bottom: 0; padding: 14px 15px 13px; }
+  .net-panel .panel-head { margin-bottom: 8px; }
   .panel-title { font-size: 15px; }
   .panel-head .sub { font-size: 11.5px; }
   .net-item:first-child { padding-right: 13px; }
   .net-item + .net-item { padding-left: 15px; }
-  .net-top { gap: 7px; margin-bottom: 7px; }
+  .net-top { gap: 7px; margin-bottom: 6px; }
   .net-icon { width: 23px; height: 23px; }
   .net-label { font-size: 12px; }
   .net-item b { font-size: 21.5px; }
-  .net-item em { margin-top: 4px; font-size: 11.5px; }
-  .temp-panel { padding: 14px 13px 13px; min-height: 128px; }
-  .temp-panel .panel-head { margin-bottom: 8px; }
+  .net-item em { margin-top: 3px; font-size: 11.5px; }
+  .temp-panel { padding: 14px 13px 13px; }
+  .temp-panel .panel-head, .disk-panel .panel-head, .status-grid .more-tile .tile-head { margin-bottom: 8px; }
   .temp-body { flex: 1; align-items: flex-start; gap: 0; }
   .temp-value b { font-size: 40px; }
   .temp-value small { font-size: 15px; }
@@ -1706,13 +1688,17 @@ body.sheet-open { overflow: hidden; }
   .sheet-foot-note { font-size: 11.5px; }
   .sheet-foot .notice-restore { padding: 0 8px; font-size: 12px; }
 
-  /* 硬盘挂载 */
-  .disk-panel { margin-bottom: 0; padding: 12px 15px 13px; }
-  .disk-icon { width: 30px; height: 30px; border-radius: 9px; }
-  .disk-mounts { grid-template-columns: 1fr; gap: 10px; margin-top: 9px; }
-  .disk-mount-name { font-size: 13px; }
-  .disk-mount-pct { font-size: 14px; }
-  .disk-mount-sub { font-size: 11.5px; }
+  /* 硬盘单卡 */
+  .disk-panel { margin-bottom: 0; padding: 12px 13px 12px; }
+  .disk-title { gap: 5px; }
+  .disk-title .panel-title { font-size: 13px; }
+  .disk-path { display: none; }
+  .disk-value b { font-size: 36px; }
+  .disk-value small { font-size: 14px; }
+  .disk-sub { margin-top: 2px; font-size: 11.5px; }
+  .disk-meta { display: none; }
+  .disk-panel .disk-meta + .bar { margin-top: 6px; }
+  .status-grid .more-tile { padding: 13px 13px 12px; }
 
   /* Docker / 趋势弹层 */
   .tile-label-extra { display: none; }
@@ -1743,8 +1729,8 @@ body.sheet-open { overflow: hidden; }
   .chart-wrap { height: 190px; min-height: 190px; margin-top: 6px; }
   .chart-foot { margin-top: 5px; font-size: 11px; gap: 6px; }
 
-  /* 更多信息正方形卡片与弹窗 */
-  .more-row .more-tile { width: 132px; padding: 13px 12px 12px; }
+  /* 更多信息卡片与弹窗 */
+  .status-grid .more-tile { padding: 13px 13px 12px; }
   .more-tile-summary { font-size: 12.5px; }
   .more-tile .more-tile-hint { font-size: 11.5px; }
   .more-sheet-body { padding: 2px 16px 16px; }
@@ -1779,14 +1765,22 @@ body.sheet-open { overflow: hidden; }
   .docker-tile .tile-value small { font-size: 15px; }
   .tile-sub { font-size: 11px; }
 
-  .net-panel { padding: 14px 13px 13px; }
+  .net-panel { padding: 13px 13px 12px; }
+  .net-panel .panel-head { margin-bottom: 6px; }
+  .net-top { margin-bottom: 5px; }
+  .net-item em { margin-top: 2px; }
   .net-item:first-child { padding-right: 11px; }
   .net-item + .net-item { padding-left: 12px; }
   .net-item b { font-size: 20px; }
   .net-label { font-size: 11.5px; }
   .net-item em { font-size: 11px; }
-  .temp-panel { padding: 13px 11px 12px; min-height: 124px; }
-  .temp-panel .panel-head { margin-bottom: 6px; }
+  .status-grid { --status-card-h: 124px; }
+  .temp-panel { padding: 12px 11px 11px; }
+  .temp-panel .panel-head, .disk-panel .panel-head, .status-grid .more-tile .tile-head { margin-bottom: 6px; }
+  .disk-panel { padding: 11px 11px 11px; }
+  .disk-title .panel-title { font-size: 12.5px; }
+  .disk-value b { font-size: 33px; }
+  .disk-sub { font-size: 11px; }
   .temp-value b { font-size: 38px; }
   .temp-label { font-size: 11px; }
 
@@ -1798,7 +1792,7 @@ body.sheet-open { overflow: hidden; }
   .trend-stats { gap: 9px; }
   .trend-stats b { font-size: 12.5px; }
   .chart-foot { font-size: 11px; }
-  .more-row .more-tile { width: 124px; padding: 12px 11px 11px; }
+  .status-grid .more-tile { padding: 12px 11px 11px; }
   .more-tile-summary { font-size: 12px; }
   .more-sheet-body { padding: 2px 13px 13px; }
   .subcard { padding: 11px 12px; }

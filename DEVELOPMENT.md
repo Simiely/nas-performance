@@ -23,7 +23,7 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络/外挂硬盘/温度单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
+1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 更多信息单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
 2. `server.mjs` 在收到请求时按需采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
 3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
@@ -140,6 +140,15 @@ nas-performance/
 - 根因：`≤900px` 时 `.status-grid` 设为单列，温度 `article.panel` 随网格占满整行；更多信息方形卡片在网格外单独一行。
 - 解决：把 `.more-row` 移入 `.status-grid`；`≤900px` 时 `.status-grid` 改 `repeat(2, minmax(0,1fr))`，`.net-panel` / `.disk-panel` 设 `grid-column: 1 / -1`，温度与更多信息自动落在第三行两列；`≤720px` 隐藏 `.temp-panel .sensor-list`、温度值 40px、副文案「最高 · N 个传感器」，卡高随行高与更多信息方形卡片对齐；桌面端仍三列状态卡 + 下一行左侧更多信息卡。
 - 预防：状态区新增卡片必须检查 320/360/390 是否按设计落在半格，不再用整行面板承载少量信息；移动端隐藏传感器胶囊时保留 `title` 与桌面展示，避免信息完全丢失。
+
+### 问题：状态区卡片大小不一致，两块外挂硬盘挤在一张卡里
+
+**TL;DR**：一块硬盘拆成一张独立卡片；桌面状态区改四列等宽（网络 / 16T / 4T / 温度），移动端硬盘两两并排；温度、硬盘、更多信息统一用 `--status-card-h` 等高。
+
+- 问题：v1.6.1 状态区三列时外挂硬盘卡内叠放两块盘，桌面「更多信息」仍是 168px 小方形，卡片尺寸不一致；移动端外挂硬盘整行而温度/更多信息半格，视觉层级不统一。
+- 根因：硬盘卡渲染为单个 `section.disk-panel` 内部 `disk-mounts` 列表，网格只有 3 列；更多信息按钮样式写死 `aspect-ratio:1` 与固定宽高。
+- 解决：`#diskCards` 改 `display: contents`，`renderStorage()` 每块盘输出独立 `article.card.panel.disk-panel`（标题 + 状态胶囊 + 大号使用率 + 已用/共 + 容量条）；`.shell`/顶部栏最大宽 1200px，桌面 `.status-grid` 四列等宽，≤900px 两列且只有 `.net-panel` 整行；`#moreTile` 直接作为网格项并与状态卡片同尺寸；统一 `--status-card-h`（158/132/124px），移动端硬盘卡隐藏路径与「剩余」副行。
+- 预防：状态区新增/拆分卡片时按卡片数量调整列数，不把多块盘塞进一张卡；所有状态区卡片共用 `--status-card-h`，改布局需回归 320/360/390/768/1024/1440 的同宽同高与无溢出。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 
