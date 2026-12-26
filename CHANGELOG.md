@@ -1,3 +1,11 @@
+## v1.8.1 — 2026-12-26
+
+### 底部「已部署工具」卡片与弹窗精简
+
+- **卡片与弹窗只展示 Tools Center 工具**：底部「更多信息」卡片更名为「已部署工具」，摘要只保留单行 `工具 x/y`（工具列表不可用时显示「工具列表不可用」），不再拼接「硬盘 N 块健康」；`#moreSheet` 移除「运行环境」子卡（处理器、核心/负载、运行时、内存视图、硬盘 SMART）与 `.more-grid` 两栏布局，只保留单张全宽 `.tools-card` 工具列表，弹窗最大宽收紧为 560px。
+- **删除重复数据通道**：移除 `renderMoreInfo()` 与 `render.js` 中的调用；删除 `state.storageSummary`、`views/disks.js` 中 `updateMoreSummary` 耦合与摘要赋值；清理未使用的 `.more-grid`、`.kv` 及相关响应式样式。
+- **文档与测试**：同步更新 README / AGENTS / schema 模板 / DEVELOPMENT / docs/architecture；`npm run check` 48 files OK，`npm test` 15/15 通过；Playwright Mock 复验 320/360/390/768/1024/1440 无溢出/裁剪/小触控目标，弹窗仅含 1 张工具子卡且居中。
+
 ## v1.8.0 — 2026-12-26
 
 ### 按《The Pragmatic Programmer》第二轮优化：缓存协商、采集单飞、DOM 最小更新与 UI 细节

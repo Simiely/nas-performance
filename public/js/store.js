@@ -35,7 +35,6 @@ export const state = {
   trendFocus: null,
   dockerFocus: null,
   moreFocus: null,
-  storageSummary: "",
   toolSummary: "",
   revealedDocker: null,
   press: null,

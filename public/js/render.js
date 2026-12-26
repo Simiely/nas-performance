@@ -3,7 +3,7 @@ import { state, MAX_POINTS } from "./store.js";
 import { num } from "./format.js";
 import { renderNotices } from "./views/notices.js";
 import { renderCpu, renderMemory, renderUptime } from "./views/vitals.js";
-import { renderToolsCard, renderMoreInfo } from "./views/more.js";
+import { renderToolsCard } from "./views/more.js";
 import { renderDocker } from "./views/docker.js";
 import { renderNetwork } from "./views/network.js";
 import { renderThermal } from "./views/thermal.js";
@@ -17,16 +17,14 @@ export function render(d) {
   const net = d.network || {};
   const tools = d.tools || {};
   const thermal = d.thermal || {};
-  const smart = d.smart || {};
 
-  const { cpuPct, cores } = renderCpu(cpu, sys);
+  const { cpuPct } = renderCpu(cpu, sys);
   const { memPct } = renderMemory(mem);
   renderUptime(sys);
   renderToolsCard(tools);
   renderDocker(d.docker || {}, d.hiddenContainers || []);
   renderNetwork(net);
   renderThermal(thermal);
-  renderMoreInfo({ sys, cpu, mem, smart, cores });
 
   // 历史趋势：只保存在内存中，弹层打开时实时绘制
   if (cpuPct !== null && memPct !== null) {

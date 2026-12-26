@@ -3,7 +3,7 @@
 ## 项目概览
 
 - 目标读者：维护 NAS 性能监控应用的后继开发者，以及接手排查指标/部署问题的 AI。
-- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用；CPU/内存趋势与可排序/隐藏的全部 Docker 容器通过点击磁贴打开弹层；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复；运行环境与 Tools Center 工具收进小方形「更多信息」卡片打开的弹窗；所有弹窗在移动端与桌面端均居中显示。
+- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用；CPU/内存趋势与可排序/隐藏的全部 Docker 容器通过点击磁贴打开弹层；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复；Tools Center 已部署的工具收进「已部署工具」单格卡片打开的弹窗（不重复展示硬盘与主机运行环境）；所有弹窗在移动端与桌面端均居中显示。
 - 不做什么：不提供命令执行、文件写入（除界面状态：提醒忽略/恢复与容器隐藏/显示的 JSON）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据；外挂硬盘卡只判断挂载点是否加载成功，不宣称物理硬盘健康，也不展示容器 `/app/tools`、`/app/data` 目录。
 
 ## 架构说明
@@ -36,7 +36,7 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，静态资源走强 ETag/Last-Modified 协商缓存（命中 304，文件内容按 mtime + size 进程内缓存）；页面在前台可见时每 2 秒请求 `/api/metrics`（可中止的 `AbortController` 请求），后端 500ms 缓存合并并发请求并带代际令牌；前端按签名最小更新 DOM（Docker 行仅 patch 指标 HTML，工具与温度按签名守卫），渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 更多信息单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
+1. 浏览器访问 `/tool/nas-performance/`，静态资源走强 ETag/Last-Modified 协商缓存（命中 304，文件内容按 mtime + size 进程内缓存）；页面在前台可见时每 2 秒请求 `/api/metrics`（可中止的 `AbortController` 请求），后端 500ms 缓存合并并发请求并带代际令牌；前端按签名最小更新 DOM（Docker 行仅 patch 指标 HTML，工具与温度按签名守卫），渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 已部署工具单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「已部署工具」卡片打开的 Tools Center 工具弹窗。
 2. `src/http/handler.mjs` 将请求交给 `src/application/metrics-service.mjs`，按需调用 `src/adapters/*` 采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进入采集时一次性读取 `os.cpus()` / `os.loadavg()` 快照复用；进程内没有后台定时采样。
 3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。`/disks` 读取在 `src/adapters/host-sidecar.mjs` 做短 TTL（`STORAGE_CACHE_MS`，默认 5000ms）单飞缓存，`/api/storage` 与 `/api/metrics` 共享；采集器整体不可用时不缓存，恢复后立即可见。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
@@ -199,3 +199,12 @@ nas-performance/
 - 根因：页面部署在 `/tool/nas-performance/` 子路径下，相对链接会解析为 `/tool/nas-performance/xxx`；写死 `127.0.0.1:2626` 在手机/其他主机上不可达。
 - 解决：所有工具入口统一生成为 `/tool/${id}/`，由 Tools Center 反代到目标工具；静态资源与 API 使用相对当前工具基路径的地址。
 - 预防：验收时逐个点击工具行并确认 4 项均返回 HTTP 200；不要写死平台主机名、端口或末尾缺少斜杠。
+
+### 问题：底部「更多信息」弹窗重复展示硬盘与主机运行环境
+
+**TL;DR**：「更多信息」卡片改名为「已部署工具」并只展示 Tools Center 工具：卡片摘要只保留 `工具 x/y`，弹窗移除运行环境子卡与硬盘摘要，保留单列全宽工具列表。
+
+- 问题：主页面已分别展示外挂硬盘卡、CPU/内存/运行时/负载等指标，但底部「更多信息」卡片仍显示「硬盘 N 块健康」摘要，弹窗内还有「运行环境」子卡（处理器、核心/负载、运行时、内存视图、硬盘 SMART），信息重复且弹窗显得冗杂。
+- 根因：`updateMoreSummary()` 同时拼接 `state.storageSummary` 与 `state.toolSummary`；`index.html` 的 `#moreSheet` 固定包含 `.env-card` 与 `.tools-card` 两栏，`render.js` 每轮调用 `renderMoreInfo()` 填充重复指标。
+- 解决：卡片与弹窗标题改为「已部署工具」，卡片摘要只显示 `工具 x/y`（工具数据不可用时显示「工具列表不可用」）；`#moreSheet` 删除 `.env-card` 及 `/api/metrics` 重复字段渲染，只保留单张全宽 `.tools-card`，`.more-sheet` 最大宽收紧到 560px；删除 `renderMoreInfo()`、`views/disks.js` 对 `state.storageSummary` / `updateMoreSummary()` 的耦合，以及 `.more-grid` / `.kv` 等未使用样式。
+- 预防：同一指标只在主页面出现一次；弹窗只承载该入口独有的信息。新增底部弹窗内容前先确认主页面是否已有同源展示，避免重复拼接摘要与渲染重复字段。

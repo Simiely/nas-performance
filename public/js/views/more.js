@@ -1,6 +1,6 @@
 import { $ } from "../dom.js";
 import { state } from "../store.js";
-import { esc, num, fmtBytes } from "../format.js";
+import { esc, num } from "../format.js";
 import { syncSheetBodyLock } from "../dialogs.js";
 
     // 04 Docker health: 全部 Docker 容器（经只读 socket 代理）
@@ -27,19 +27,18 @@ import { syncSheetBodyLock } from "../dialogs.js";
       state.toolsSignature = toolsSig;
       renderTools(tools, items);
     }
-    state.toolSummary = toolsAvailable && toolsTotal !== null ? `工具 ${toolsOnline}/${toolsTotal}` : "";
+    state.toolSummary = toolsAvailable && toolsTotal !== null ? `工具 ${toolsOnline}/${toolsTotal}` : "工具列表不可用";
     updateMoreSummary();
   }
 
   export function updateMoreSummary() {
     const el = $("moreSummary");
     if (!el) return;
-    const lines = [state.storageSummary, state.toolSummary].filter(Boolean);
-    const flat = lines.length ? lines.join(" · ") : "运行环境 · 工具";
-    el.textContent = lines.length ? lines.join("\n") : "运行环境 · 工具";
-    el.title = flat;
+    const text = state.toolSummary || "工具 --/--";
+    el.textContent = text;
+    el.title = text;
     const tile = $("moreTile");
-    if (tile) tile.setAttribute("aria-label", `更多信息：${flat}，点击查看`);
+    if (tile) tile.setAttribute("aria-label", `已部署工具：${text}，点击查看`);
   }
 
   export function renderTools(tools, items) {
@@ -90,20 +89,6 @@ import { syncSheetBodyLock } from "../dialogs.js";
         <span class="tool-trail"><span class="tool-status ${esc(cls)}">${esc(label)}</span><i class="chevron" aria-hidden="true"></i></span>
       </a>`;
     }).join("");
-  }
-
-  export function renderMoreInfo({ sys, cpu, mem, smart, cores }) {
-    $("runtime").textContent = `${sys.platform || "--"}/${sys.arch || "--"} Docker`;
-    $("sysCpu").textContent = sys.cpuModel || "--";
-    $("cores").textContent = String(cores ?? "--");
-    $("loadDetail").textContent = `1m ${num(cpu.load1) === null ? "--" : cpu.load1.toFixed(2)} · 5m ${num(cpu.load5) === null ? "--" : cpu.load5.toFixed(2)} · 15m ${num(cpu.load15) === null ? "--" : cpu.load15.toFixed(2)}`;
-    $("sysNode").textContent = sys.node || "--";
-    $("sysTcVersion").textContent = sys.tcVersion ? `v${sys.tcVersion}` : "--";
-    const cg = mem.cgroup;
-    $("sysMem").textContent = cg && num(cg.limitBytes) !== null
-      ? `cgroup 上限 ${fmtBytes(cg.limitBytes)}`
-      : "宿主 /proc/meminfo 视图";
-    $("smartReason").textContent = smart.available ? "已接入" : "需宿主权限 · 容器内未接入";
   }
 
   export function openMoreSheet() {

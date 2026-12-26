@@ -1,9 +1,7 @@
 import { $ } from "../dom.js";
-import { state } from "../store.js";
 import { esc, num, clamp, fmtBytes } from "../format.js";
 import { STORAGE_API } from "../api.js";
 import { THRESHOLDS } from "../../shared/contract.mjs";
-import { updateMoreSummary } from "./more.js";
 
   // 外挂硬盘：每块宿主机外挂盘单独一张卡片，分别显示健康状态与占用容量；只在打开页面时读取一次（/api/storage），不随 2 秒轮询刷新
 export function diskCardHtml({ label, path, stateText, stateCls, body }) {
@@ -30,8 +28,6 @@ export function renderStorage(rawStorage, errorMessage) {
         label: "外挂硬盘", stateText: "加载失败", stateCls: "bad",
         body: `<div class="disk-err">${esc(errorMessage)}</div>`,
       }));
-      state.storageSummary = "硬盘读取失败";
-      updateMoreSummary();
       return;
     }
     if (!list.length) {
@@ -39,12 +35,8 @@ export function renderStorage(rawStorage, errorMessage) {
         label: "外挂硬盘", stateText: "未发现", stateCls: "idle",
         body: `<div class="disk-err">未发现外挂硬盘</div>`,
       }));
-      state.storageSummary = "未发现硬盘";
-      updateMoreSummary();
       return;
     }
-    const okList = list.filter((x) => x.ok !== false);
-    const failed = list.filter((x) => x.ok === false);
     setCards(list.map((st) => {
       const loaded = st.ok !== false;
       const label = String(st.label || st.key || "外挂硬盘");
@@ -69,10 +61,6 @@ export function renderStorage(rawStorage, errorMessage) {
           <div class="bar"><i class="storage ${pctCls}" style="width:${pct.toFixed(1)}%"></i></div>`,
       });
     }).join(""));
-    state.storageSummary = failed.length
-      ? `硬盘 ${okList.length}/${list.length} 正常`
-      : `硬盘 ${okList.length} 块健康`;
-    updateMoreSummary();
   }
 
 export async function loadStorage() {
