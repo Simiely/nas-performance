@@ -1,6 +1,6 @@
 # AGENTS.md · nas-performance 项目规则
 
-> 📌 **文档基线**：2026-12-26（提交 `fddb6e3`）—— v1.4.0：移动端顶部压缩（值得注意收进顶部栏铃铛，44px 导航栏）、硬盘卡移到网络下方；隐藏容器不再高亮/提醒但保留原始计数
+> 📌 **文档基线**：2026-12-26（提交 `__HASH__`）—— v1.5.0：所有卡片统一单格不跨列；CPU/内存趋势与 Docker 容器列表改为点击磁贴打开的弹层（趋势点击任意位置关闭，Docker 仅遮罩/关闭按钮/Esc 关闭）；移动端 Docker 磁贴标签简化
 > **更新文档/代码后，请更新此行**（日期 + 新 commit hash），并在 CHANGELOG 追加版本
 
 本仓库是 Tools Center 托管的 NAS 性能监控应用（Apple HIG 暗色、手机优先、Node 零依赖）。回答相关问题前先读这份，再读 [docs/index.md](docs/index.md)。
@@ -21,7 +21,8 @@
 - **「值得注意」提醒 ID 必须稳定**（如 `docker:unhealthy:<name>`、`docker:stopped:<name>`、`wan:unavailable`、`storage:unavailable:<key>`）；忽略列表持久化到 `DATA_DIR/ignored-notices.json`（最多 200 条，只接受 `[A-Za-z0-9_.:-]{1,160}`），不要在内存里做唯一状态。
 - **容器隐藏 = 不再高亮/提醒，但原始计数不变**：`DATA_DIR/hidden-containers.json` 保存隐藏列表（原子写、名称校验、最多 200 个）；前端过滤 Docker 列表并用未隐藏容器判定状态胶囊异常高亮，`server.mjs` 的 `buildNotices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 等原始计数与副文案「N 未运行」仍按全部容器统计，恢复单个用 `{name}`、恢复全部用 `{all:true}`。排序偏好仅存 `localStorage`（`nas-performance.docker-sort`）。
 - **外挂硬盘走 host sidecar，不读容器目录**：`server.mjs` 的 `readStorage()` 经 `/app/data/host-net.sock` 的 `/disks` 读取宿主机 `/host/mnt/usb*`（`nas-net-collector` 必须只读挂载 `/mnt:/host/mnt:ro`），按 `/proc/self/mounts` 确认挂载点并忽略 `/mnt/locadocker` 内部盘；不得回退显示容器 `/app/tools`、`/app/data` 目录。`label` 按容量生成（如 `16T 外挂硬盘`），`path` 保留宿主机路径 `/mnt/usb2`。
-- **移动端顶部与卡片顺序**：≤720px「值得注意」整行卡片隐藏，改用顶部栏 44pt 铃铛按钮 `#noticeBtnMobile`（与桌面 `#noticeBtn` 共用弹层与徽标更新），顶部栏 44px；`.status-grid` 用 `grid-template-areas` 让移动端顺序固定为「网络 → 外挂硬盘 → 温度」，桌面为 `"net temp" / "disk disk"`；改顶部或顺序需回归 320/360/390/1440。
+- **移动端顶部与单格布局**：≤720px「值得注意」整行卡片隐藏，改用顶部栏 44pt 铃铛按钮 `#noticeBtnMobile`（与桌面 `#noticeBtn` 共用弹层与徽标更新），顶部栏 44px；`.status-grid` 桌面为 `repeat(3, minmax(0,1fr))` 三张单格卡、≤900px 单列且顺序固定为「网络 → 外挂硬盘 → 温度」；`.more-grid` 桌面两列单格、≤720px 单列；所有卡片禁止跨两列（不要 `grid-column: 1 / -1` 或跨列 `grid-area`）。改顶部或顺序需回归 320/360/390/1440。
+- **趋势与 Docker 弹层**：主页面不再常驻趋势图与 Docker 列表；CPU/内存磁贴（`<button>`，带 `aria-haspopup/controls` 与动态 `aria-label`）打开 `#trendSheet`，**点击弹层任意位置（内容或空白）关闭**；Docker 磁贴打开 `#dockerSheet`，仅遮罩/关闭按钮/Esc 关闭，内部排序、长按隐藏、已隐藏恢复正常，长列表在 `.docker-sheet-body` 内独立滚动；两者与通知弹层共用 `sheetFocusables` / `trapSheetTab` / `syncSheetBodyLock`（`body.sheet-open` 锁滚动）；`renderDocker()` 同时更新磁贴与弹层状态胶囊/副文案。移动端 Docker 标签隐藏 `.tile-label-extra` 只显示「Docker」，避免状态胶囊挤压截断。
 - **慢变化数据与渐进披露**：外挂硬盘容量只在页面打开时调用一次 `GET /api/storage`（`storage[].label` 纯名称、`path` 单独字段），不要放进 2 秒 `/api/metrics` 轮询渲染；Docker 隐藏按钮默认隐藏，触屏长按 460ms（移动 >10px 取消）/ 桌面悬停 / 键盘聚焦才展开，长按抬手 600ms 内抑制 `click` 防误触 `tools-center` 跳转，轮询重绘按 `state.revealedDocker` 保持展开并恢复聚焦按钮。
 - **只读边界与工具跳转**：主容器不挂 docker.sock、不提供命令执行/文件写入，只允许 `/api/notices/ignore|restore`、`/api/docker/hide|unhide` 写数据目录中的忽略/隐藏 JSON；工具链接必须用根路径 `/tool/<id>/`，不要写死平台域名或端口。UI 遵循 Apple HIG：系统字体与 `tabular-nums`、语义状态色、正文 ≥11px、触控目标 ≥44×44px、`prefers-reduced-motion`；「值得注意」弹层需 `role=dialog`、`aria-modal`、Esc/遮罩关闭、焦点循环与回退；改布局复测 320/360/390/1440 无溢出与裁剪。外挂硬盘卡只显示 `storage[].ok` 挂载加载状态与容量，不得用 `ok` 推断物理盘 SMART 健康。
 

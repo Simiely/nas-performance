@@ -40,10 +40,13 @@
     inFlight: false,
     lastData: null,
     history: [],
-    hoverIndex: null,
+    trendMetric: "cpu",
+    trendHoverIndex: null,
     noticeSignature: null,
     dockerSort: readDockerSort(),
     noticeFocus: null,
+    trendFocus: null,
+    dockerFocus: null,
     storageSummary: "",
     toolSummary: "",
     revealedDocker: null,
@@ -167,9 +170,9 @@
     } else {
       if (state.hiddenAt && Date.now() - state.hiddenAt > 8000) {
         state.history = [];
-        state.hoverIndex = null;
-        $("loadTip").hidden = true;
-        drawChart();
+        state.trendHoverIndex = null;
+        if ($("trendTip")) $("trendTip").hidden = true;
+        if (isTrendOpen()) drawTrendChart();
       }
       state.hiddenAt = 0;
       setConn("ok", "实时连接");
@@ -309,12 +312,37 @@
     listEl.replaceChildren(frag);
   }
 
-  /* ------------------------- notice sheet ------------------------- */
-  function noticeFocusables() {
-    const sheet = $("noticeSheet");
+  /* ------------------------- modal sheets ------------------------- */
+  function sheetFocusables(sheet) {
     if (!sheet) return [];
-    return Array.from(sheet.querySelectorAll('button:not([disabled]):not([hidden]), a[href], [tabindex]:not([tabindex="-1"])'))
+    return Array.from(sheet.querySelectorAll('button:not([disabled]):not([hidden]), a[href], select:not([disabled]), [tabindex]:not([tabindex="-1"])'))
       .filter((el) => el.getClientRects().length > 0);
+  }
+  function syncSheetBodyLock() {
+    const anyOpen = ["noticeSheet", "trendSheet", "dockerSheet"].some((id) => {
+      const el = $(id);
+      return el && !el.hidden;
+    });
+    document.body.classList.toggle("sheet-open", anyOpen);
+  }
+  function trapSheetTab(sheet, ev, closeFn) {
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeFn();
+      return;
+    }
+    if (ev.key !== "Tab") return;
+    const list = sheetFocusables(sheet);
+    if (!list.length) return;
+    const first = list[0];
+    const last = list[list.length - 1];
+    if (ev.shiftKey && document.activeElement === first) {
+      ev.preventDefault();
+      last.focus();
+    } else if (!ev.shiftKey && document.activeElement === last) {
+      ev.preventDefault();
+      first.focus();
+    }
   }
   function openNoticeSheet() {
     const sheet = $("noticeSheet");
@@ -325,7 +353,7 @@
       const btn = $(id);
       if (btn) btn.setAttribute("aria-expanded", "true");
     }
-    document.body.classList.add("sheet-open");
+    syncSheetBodyLock();
     requestAnimationFrame(() => {
       const closeBtn = $("noticeCloseBtn");
       if (closeBtn) closeBtn.focus({ preventScroll: true });
@@ -339,7 +367,7 @@
       const btn = $(id);
       if (btn) btn.setAttribute("aria-expanded", "false");
     }
-    document.body.classList.remove("sheet-open");
+    syncSheetBodyLock();
     const prev = state.noticeFocus;
     state.noticeFocus = null;
     if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
@@ -367,6 +395,7 @@
       ? "等待采样"
       : `${cores ?? "--"} 核 · 1m 负载 ${load1 === null ? "--" : load1.toFixed(2)}`;
     $("cpuSub").title = sys.cpuModel || "";
+    $("cpuTile").setAttribute("aria-label", `CPU 使用率 ${cpuPct === null ? "等待采样" : `${cpuPct.toFixed(1)}%`}，点击查看趋势`);
 
     // 02 Memory
     const memPct = num(mem.usagePct);
@@ -380,6 +409,7 @@
     $("memSub").title = memPct === null
       ? ""
       : `可用 ${fmtBytes(mem.availableBytes)}${mem.swapTotalBytes ? ` · Swap ${fmtBytes(mem.swapUsedBytes)} / ${fmtBytes(mem.swapTotalBytes)}` : " · Swap 未启用"}`;
+    $("memTile").setAttribute("aria-label", `内存 ${memPct === null ? "等待采样" : `${memPct.toFixed(1)}%`}，点击查看趋势`);
 
     // 03 Uptime（只显示天 + 小时；天数大号呈现）
     const upSec = num(sys.uptimeSec);
@@ -472,15 +502,17 @@
       : "宿主 /proc/meminfo 视图";
     $("smartReason").textContent = smart.available ? "已接入" : "需宿主权限 · 容器内未接入";
 
-    // 历史趋势
+    // 历史趋势：只保存在内存中，弹层打开时实时绘制
     if (cpuPct !== null && memPct !== null) {
       state.history.push({ t: d.ts || Date.now(), cpu: cpuPct, mem: memPct });
       if (state.history.length > MAX_POINTS) state.history.shift();
     }
-    $("loadSub").textContent = `最近 ${state.history.length} / ${MAX_POINTS} 个采样点 · 2 秒/次`;
-    state.hoverIndex = null;
-    $("loadTip").hidden = true;
-    drawChart();
+    state.trendHoverIndex = null;
+    if ($("trendTip")) $("trendTip").hidden = true;
+    if (isTrendOpen()) {
+      renderTrendSummary();
+      drawTrendChart();
+    }
   }
 
   function dockerStateMeta(c) {
@@ -620,6 +652,12 @@
     return names;
   }
 
+  function setDockerStateAll(text, cls) {
+    setState("dockerState", text, cls);
+    const modalState = $("dockerModalState");
+    if (modalState) setState("dockerModalState", text, cls);
+  }
+
   function renderDocker(docker, rawHidden) {
     const listEl = $("dockerList");
     const sortEl = $("dockerSort");
@@ -637,9 +675,9 @@
       state.revealedDocker = null;
       $("dockerRun").textContent = "--";
       $("dockerTotal").textContent = "--";
-      $("dockerRunHeader").textContent = "--";
-      $("dockerTotalHeader").textContent = "--";
-      setState("dockerState", "不可用", "idle");
+      $("dockerSheetSub").textContent = "只读代理未连接";
+      $("dockerTile").setAttribute("aria-label", "Docker 健康：只读代理未连接，点击查看详情");
+      setDockerStateAll("不可用", "idle");
       $("dockerSub").textContent = "Docker 只读代理未连接";
       $("dockerSub").title = docker?.error || "";
       $("dockerNote").textContent = "经 docker-socket-proxy 只读读取全部容器；当前代理不可用";
@@ -648,12 +686,13 @@
     }
     $("dockerRun").textContent = String(running ?? 0);
     $("dockerTotal").textContent = String(total ?? 0);
-    $("dockerRunHeader").textContent = String(running ?? 0);
-    $("dockerTotalHeader").textContent = String(total ?? 0);
+    $("dockerSheetSub").textContent = `${running ?? 0} / ${total ?? 0} 运行中`;
     if (!items.length) {
-      setState("dockerState", "无容器", "idle");
+      setDockerStateAll("无容器", "idle");
       $("dockerSub").textContent = "暂无 Docker 容器";
       $("dockerSub").title = "";
+      $("dockerSheetSub").textContent = "0 / 0 运行中 · 暂无容器";
+      $("dockerTile").setAttribute("aria-label", "Docker 健康：暂无 Docker 容器，点击查看详情");
       $("dockerNote").textContent = "经只读 Docker 代理读取全部容器状态与 CPU / 内存占用";
       listEl.innerHTML = `<div class="empty">暂无 Docker 容器</div>`;
       return;
@@ -665,16 +704,21 @@
     const stopped = visibleItems.filter((c) => c.state !== "running").length;
     const rawPending = num(docker.pending) ?? items.filter((c) => c.state === "running" && c.health === "starting").length;
     const rawStopped = num(docker.stopped) ?? Math.max(0, (total ?? items.length) - (running ?? 0));
-    if (unhealthy > 0) setState("dockerState", `${unhealthy} 异常`, "bad");
-    else if (pending > 0) setState("dockerState", `${pending} 检测中`, "warn");
-    else if (stopped > 0) setState("dockerState", `${stopped} 未运行`, "warn");
-    else setState("dockerState", "健康", "");
+    let stateText = "健康";
+    let stateCls = "";
+    if (unhealthy > 0) { stateText = `${unhealthy} 异常`; stateCls = "bad"; }
+    else if (pending > 0) { stateText = `${pending} 检测中`; stateCls = "warn"; }
+    else if (stopped > 0) { stateText = `${stopped} 未运行`; stateCls = "warn"; }
+    setDockerStateAll(stateText, stateCls);
     const subParts = [];
     if (rawStopped > 0) subParts.push(`${rawStopped} 未运行`);
     if (rawPending > 0) subParts.push(`${rawPending} 检测中`);
     if (!subParts.length) subParts.push(unhealthy > 0 ? "其余运行中" : "全部正常");
-    $("dockerSub").textContent = subParts.join(" · ");
+    const subText = subParts.join(" · ");
+    $("dockerSub").textContent = subText;
     $("dockerSub").title = `全部 Docker 容器 ${total ?? items.length} 个，运行中 ${running ?? 0} 个`;
+    $("dockerSheetSub").textContent = `${running ?? 0} / ${total ?? 0} 运行中 · ${subText}`;
+    $("dockerTile").setAttribute("aria-label", `Docker 健康：${stateText}，${running ?? 0} / ${total ?? 0} 运行中，${subText}，点击查看容器列表`);
     const missingStats = visibleItems.filter((c) => c.state === "running" && !c.statsAvailable).length;
     const hiddenSuffix = hiddenNames.length ? ` · 已隐藏 ${hiddenNames.length} 个` : "";
     $("dockerNote").textContent = (missingStats > 0
@@ -768,7 +812,95 @@
     }).join("");
   }
 
-  /* ------------------------- chart ------------------------- */
+  /* ------------------------- trend modal ------------------------- */
+  function isTrendOpen() {
+    const sheet = $("trendSheet");
+    return !!sheet && !sheet.hidden;
+  }
+  function trendMetricMeta() {
+    return state.trendMetric === "mem"
+      ? { metric: "mem", title: "内存趋势", color: "#64d2ff", fillTop: "rgba(100,210,255,.18)", fillBottom: "rgba(100,210,255,0)" }
+      : { metric: "cpu", title: "CPU 使用率趋势", color: "#5fe0d0", fillTop: "rgba(95,224,208,.18)", fillBottom: "rgba(95,224,208,0)" };
+  }
+  function currentTrendValue(metric) {
+    if (state.history.length) return state.history[state.history.length - 1][metric];
+    if (!state.lastData) return null;
+    return metric === "cpu" ? num(state.lastData.cpu?.usagePct) : num(state.lastData.memory?.usagePct);
+  }
+  function renderTrendSummary() {
+    const meta = trendMetricMeta();
+    const pts = state.history;
+    const vals = pts.map((p) => p[meta.metric]).filter((v) => Number.isFinite(v));
+    $("trendSheetTitle").textContent = meta.title;
+    $("trendSheetSub").textContent = "最近 2 分钟 · 2 秒/次";
+    const cur = currentTrendValue(meta.metric);
+    $("trendValue").textContent = cur === null ? "--" : cur.toFixed(1);
+    if (vals.length) {
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      $("trendAvg").textContent = `${avg.toFixed(1)}%`;
+      $("trendMax").textContent = `${Math.max(...vals).toFixed(1)}%`;
+      $("trendMin").textContent = `${Math.min(...vals).toFixed(1)}%`;
+    } else {
+      $("trendAvg").textContent = "--";
+      $("trendMax").textContent = "--";
+      $("trendMin").textContent = "--";
+    }
+    $("trendFoot").textContent = `最近 ${pts.length} / ${MAX_POINTS} 个采样点 · 2 秒/次`;
+  }
+  function openTrendSheet(metric) {
+    const sheet = $("trendSheet");
+    if (!sheet) return;
+    const next = metric === "mem" ? "mem" : "cpu";
+    state.trendMetric = next;
+    state.trendHoverIndex = null;
+    $("trendTip").hidden = true;
+    renderTrendSummary();
+    if (!sheet.hidden) { drawTrendChart(); return; }
+    state.trendFocus = document.activeElement;
+    sheet.hidden = false;
+    syncSheetBodyLock();
+    requestAnimationFrame(() => {
+      drawTrendChart();
+      const btn = $("trendCloseBtn");
+      if (btn) btn.focus({ preventScroll: true });
+    });
+  }
+  function closeTrendSheet() {
+    const sheet = $("trendSheet");
+    if (!sheet || sheet.hidden) return;
+    sheet.hidden = true;
+    state.trendHoverIndex = null;
+    $("trendTip").hidden = true;
+    syncSheetBodyLock();
+    const prev = state.trendFocus;
+    state.trendFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+  }
+
+  /* ------------------------- docker sheet ------------------------- */
+  function openDockerSheet() {
+    const sheet = $("dockerSheet");
+    if (!sheet || !sheet.hidden) return;
+    state.dockerFocus = document.activeElement;
+    sheet.hidden = false;
+    syncSheetBodyLock();
+    requestAnimationFrame(() => {
+      const btn = $("dockerCloseBtn");
+      if (btn) btn.focus({ preventScroll: true });
+    });
+  }
+  function closeDockerSheet() {
+    const sheet = $("dockerSheet");
+    if (!sheet || sheet.hidden) return;
+    sheet.hidden = true;
+    setRevealedDocker(null);
+    syncSheetBodyLock();
+    const prev = state.dockerFocus;
+    state.dockerFocus = null;
+    if (prev && typeof prev.focus === "function") prev.focus({ preventScroll: true });
+  }
+
+  /* ------------------------- chart drawing ------------------------- */
   function setupCanvas(canvas) {
     const w = Math.max(1, Math.floor(canvas.clientWidth || canvas.parentElement?.clientWidth || 320));
     const h = Math.max(1, Math.floor(canvas.clientHeight || canvas.parentElement?.clientHeight || 140));
@@ -791,12 +923,12 @@
     ctx.fill();
     ctx.restore();
   }
-  function drawSeries(ctx, points, color, fillTop, padTop, chartH, fill) {
+  function drawSeries(ctx, points, color, fillTop, fillBottom, padTop, chartH, fill) {
     if (!points.length) return;
     if (fill && fillTop && points.length > 1) {
       const grad = ctx.createLinearGradient(0, padTop, 0, padTop + chartH);
       grad.addColorStop(0, fillTop);
-      grad.addColorStop(1, "rgba(95,224,208,0)");
+      grad.addColorStop(1, fillBottom);
       ctx.beginPath();
       ctx.moveTo(points[0][0], padTop + chartH);
       for (const [x, y] of points) ctx.lineTo(x, y);
@@ -818,16 +950,18 @@
   }
 
   const AXIS_FONT = '11px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif';
-  const CHART_PAD_L = 30;
+  const CHART_PAD_L = 38;
   const CHART_PAD_R = 6;
-  function drawChart() {
-    const canvas = $("loadCanvas");
+  function drawTrendChart() {
+    if (!isTrendOpen()) return;
+    const canvas = $("trendCanvas");
     if (!canvas) return;
     const { ctx, w, h } = setupCanvas(canvas);
     ctx.clearRect(0, 0, w, h);
     const pad = { l: CHART_PAD_L, r: CHART_PAD_R, t: 8, b: 22 };
     const cw = Math.max(1, w - pad.l - pad.r);
     const ch = Math.max(1, h - pad.t - pad.b);
+    const meta = trendMetricMeta();
 
     ctx.font = AXIS_FONT;
     ctx.textBaseline = "middle";
@@ -841,7 +975,7 @@
       ctx.stroke();
       ctx.fillStyle = "rgba(235,235,245,.42)";
       ctx.textAlign = "right";
-      ctx.fillText(`${val}`, pad.l - 7, y);
+      ctx.fillText(`${val}%`, pad.l - 7, y);
     }
 
     const pts = state.history;
@@ -855,13 +989,12 @@
     }
     const xAt = (i) => (pts.length === 1 ? pad.l + cw : pad.l + (i / (pts.length - 1)) * cw);
     const yAt = (v) => pad.t + ch - (clamp(v, 0, 100) / 100) * ch;
+    const series = pts.map((p, i) => [xAt(i), yAt(p[meta.metric])]);
+    drawSeries(ctx, series, meta.color, meta.fillTop, meta.fillBottom, pad.t, ch, true);
 
-    drawSeries(ctx, pts.map((p, i) => [xAt(i), yAt(p.cpu)]), "#5fe0d0", "rgba(95,224,208,.16)", pad.t, ch, true);
-    drawSeries(ctx, pts.map((p, i) => [xAt(i), yAt(p.mem)]), "#64d2ff", null, pad.t, ch, false);
-
-    if (state.hoverIndex !== null && pts[state.hoverIndex]) {
-      const p = pts[state.hoverIndex];
-      const x = xAt(state.hoverIndex);
+    if (state.trendHoverIndex !== null && pts[state.trendHoverIndex]) {
+      const p = pts[state.trendHoverIndex];
+      const x = xAt(state.trendHoverIndex);
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = "rgba(235,235,245,.22)";
@@ -871,12 +1004,10 @@
       ctx.lineTo(x, pad.t + ch);
       ctx.stroke();
       ctx.restore();
-      drawPoint(ctx, x, yAt(p.cpu), "#5fe0d0");
-      drawPoint(ctx, x, yAt(p.mem), "#64d2ff");
+      drawPoint(ctx, x, yAt(p[meta.metric]), meta.color);
     } else {
       const last = pts[pts.length - 1];
-      drawPoint(ctx, xAt(pts.length - 1), yAt(last.cpu), "#5fe0d0");
-      drawPoint(ctx, xAt(pts.length - 1), yAt(last.mem), "#64d2ff");
+      drawPoint(ctx, xAt(pts.length - 1), yAt(last[meta.metric]), meta.color);
     }
 
     ctx.font = AXIS_FONT;
@@ -889,27 +1020,29 @@
   }
 
   /* ------------------------- interactions ------------------------- */
-  function hideTip() {
-    state.hoverIndex = null;
-    $("loadTip").hidden = true;
-    drawChart();
+  function hideTrendTip() {
+    const tip = $("trendTip");
+    if (!tip) return;
+    state.trendHoverIndex = null;
+    tip.hidden = true;
+    if (isTrendOpen()) drawTrendChart();
   }
-  function showTipAt(clientX, clientY) {
-    const canvas = $("loadCanvas");
-    const tip = $("loadTip");
+  function showTrendTipAt(clientX, clientY) {
+    if (!isTrendOpen()) return;
+    const canvas = $("trendCanvas");
+    const tip = $("trendTip");
     const pts = state.history;
-    if (!pts.length) return;
+    if (!canvas || !tip || !pts.length) return;
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
-    const padL = CHART_PAD_L;
-    const padR = CHART_PAD_R;
-    const cw = Math.max(1, rect.width - padL - padR);
-    const rel = clamp((x - padL) / cw, 0, 1);
+    const cw = Math.max(1, rect.width - CHART_PAD_L - CHART_PAD_R);
+    const rel = clamp((x - CHART_PAD_L) / cw, 0, 1);
     const idx = clamp(Math.round(rel * (pts.length - 1)), 0, pts.length - 1);
-    state.hoverIndex = idx;
-    drawChart();
+    const meta = trendMetricMeta();
+    state.trendHoverIndex = idx;
+    drawTrendChart();
     const p = pts[idx];
-    tip.innerHTML = `<div class="t-time">${fmtTime(p.t)}</div><div><span class="t-cpu">CPU</span> <b>${p.cpu.toFixed(1)}%</b></div><div><span class="t-mem">内存</span> <b>${p.mem.toFixed(1)}%</b></div>`;
+    tip.innerHTML = `<div class="t-time">${fmtTime(p.t)}</div><div><span class="t-${meta.metric}">${meta.metric === "cpu" ? "CPU" : "内存"}</span> <b>${p[meta.metric].toFixed(1)}%</b></div>`;
     tip.hidden = false;
     const tw = tip.offsetWidth || 96;
     const th = tip.offsetHeight || 52;
@@ -920,20 +1053,18 @@
     tip.style.left = `${left}px`;
     tip.style.top = `${top}px`;
   }
-  function initHover() {
-    const canvas = $("loadCanvas");
+  function initTrendHover() {
+    const canvas = $("trendCanvas");
+    if (!canvas) return;
     canvas.addEventListener("pointermove", (ev) => {
       if (ev.pointerType === "touch") return;
-      showTipAt(ev.clientX, ev.clientY);
-    });
-    canvas.addEventListener("pointerdown", (ev) => {
-      if (ev.pointerType === "touch") showTipAt(ev.clientX, ev.clientY);
+      showTrendTipAt(ev.clientX, ev.clientY);
     });
     canvas.addEventListener("pointerleave", (ev) => {
       if (ev.pointerType === "touch") return;
-      hideTip();
+      hideTrendTip();
     });
-    canvas.addEventListener("pointercancel", hideTip);
+    canvas.addEventListener("pointercancel", hideTrendTip);
   }
 
   /* ------------------------- docker row actions long-press ------------------------- */
@@ -1034,12 +1165,12 @@
       btn.title = active ? "退出全屏" : "全屏显示";
       btn.setAttribute("aria-label", active ? "退出全屏" : "全屏显示");
       btn.classList.toggle("on", active);
-      setTimeout(drawChart, 130);
+      setTimeout(() => { if (isTrendOpen()) drawTrendChart(); }, 130);
     });
     let resizeTimer = null;
     window.addEventListener("resize", () => {
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(drawChart, 100);
+      resizeTimer = setTimeout(() => { if (isTrendOpen()) drawTrendChart(); }, 100);
     });
 
     // 值得注意：桌面顶部按钮 / 移动端顶部栏图标 → 同一弹层
@@ -1050,25 +1181,21 @@
     $("noticeSheet").addEventListener("click", (ev) => {
       if (ev.target === ev.currentTarget) closeNoticeSheet();
     });
-    $("noticeSheet").addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        closeNoticeSheet();
-        return;
-      }
-      if (ev.key !== "Tab") return;
-      const list = noticeFocusables();
-      if (!list.length) return;
-      const first = list[0];
-      const last = list[list.length - 1];
-      if (ev.shiftKey && document.activeElement === first) {
-        ev.preventDefault();
-        last.focus();
-      } else if (!ev.shiftKey && document.activeElement === last) {
-        ev.preventDefault();
-        first.focus();
-      }
+    $("noticeSheet").addEventListener("keydown", (ev) => trapSheetTab($("noticeSheet"), ev, closeNoticeSheet));
+
+    // CPU / 内存磁贴 → 趋势弹层（点击弹层任意位置或空白区域关闭）
+    $("cpuTile").addEventListener("click", () => openTrendSheet("cpu"));
+    $("memTile").addEventListener("click", () => openTrendSheet("mem"));
+    $("trendSheet").addEventListener("click", closeTrendSheet);
+    $("trendSheet").addEventListener("keydown", (ev) => trapSheetTab($("trendSheet"), ev, closeTrendSheet));
+
+    // Docker 健康磁贴 → Docker 容器弹层（内容可交互，仅关闭按钮/遮罩/Esc 关闭）
+    $("dockerTile").addEventListener("click", openDockerSheet);
+    $("dockerCloseBtn").addEventListener("click", closeDockerSheet);
+    $("dockerSheet").addEventListener("click", (ev) => {
+      if (ev.target === ev.currentTarget) closeDockerSheet();
     });
+    $("dockerSheet").addEventListener("keydown", (ev) => trapSheetTab($("dockerSheet"), ev, closeDockerSheet));
 
     $("dockerSort").value = state.dockerSort;
     $("dockerSort").addEventListener("change", (ev) => {
@@ -1169,10 +1296,9 @@
 
     initDockerLongPress();
     loadStorage();
-    initHover();
+    initTrendHover();
     tickClock();
     setInterval(tickClock, 1000);
-    drawChart();
     if (document.hidden) {
       setSuspended(true);
     } else {

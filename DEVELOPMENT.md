@@ -3,7 +3,7 @@
 ## 项目概览
 
 - 目标读者：维护 NAS 性能监控应用的后继开发者，以及接手排查指标/部署问题的 AI。
-- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用、CPU/内存趋势与可排序/隐藏的全部 Docker 容器；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复。
+- 解决什么问题：在 Tools Center（端口 2626）内提供一个只读、手机优先、Apple HIG 暗色风格的 NAS 运行状态仪表盘，核心展示运行时间（天/小时）、CPU、内存、Docker 健康度，并常驻 WAN 网络、温度、宿主机外挂硬盘占用；CPU/内存趋势与可排序/隐藏的全部 Docker 容器通过点击磁贴打开弹层；「值得注意」位于页面顶部按钮，点击弹层查看详情并支持忽略/恢复。
 - 不做什么：不提供命令执行、文件写入（除界面状态：提醒忽略/恢复与容器隐藏/显示的 JSON）、管理密码、Docker socket 或 AI 令牌操作；不把容器网卡流量冒充整机 WAN；不伪造温度/SMART/Docker 数据；外挂硬盘卡只判断挂载点是否加载成功，不宣称物理硬盘健康，也不展示容器 `/app/tools`、`/app/data` 目录。
 
 ## 架构说明
@@ -23,7 +23,7 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、核心磁贴、网络/温度、外挂硬盘卡、趋势图与可排序/隐藏的 Docker 列表。
+1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络/外挂硬盘/温度单格卡片，以及点击 CPU/内存/Docker 磁贴打开的弹层。
 2. `server.mjs` 在收到请求时按需采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
 3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
@@ -80,7 +80,7 @@ nas-performance/
 
 ### 问题：手机首屏顶部空间浪费大；外挂硬盘卡被温度卡隔开
 
-**TL;DR**：移动端把「值得注意」整行卡片收进 44px 顶部栏图标按钮、导航栏压到 44px；外挂硬盘卡纳入 `.status-grid`，移动端顺序改为网络 → 外挂硬盘 → 温度，桌面保持网络/温度并排、硬盘整行在下。
+**TL;DR**：移动端把「值得注意」整行卡片收进 44px 顶部栏图标按钮、导航栏压到 44px；外挂硬盘卡纳入 `.status-grid`，移动端顺序改为网络 → 外挂硬盘 → 温度，桌面保持网络与温度并排、硬盘整行在下（该布局已在 v1.5.0 重构为三列单格）。
 
 - 问题：手机上顶部导航栏 + 全宽「值得注意」卡片占据约 123px，首屏内容被推低；外挂硬盘卡位于网络与温度同一行之后，在移动端被温度卡隔开，不满足「网络速度下面就是硬盘健康」。
 - 根因：桌面端整行提醒按钮与响应式布局直接沿用到窄屏；网络与温度被包在独立 `.status-grid`，硬盘卡无法插入二者之间。
@@ -113,6 +113,15 @@ nas-performance/
 - 根因：`server.mjs` 直接对容器内目录 `fs.statfsSync()`；容器挂载命名空间看不到宿主机 `/mnt/usb1`、`/mnt/usb2`，且两个目录同属 `/mnt/locadocker` 内部盘。
 - 解决：`net-exporter.mjs` 新增 `GET /disks`：读取 `/proc/self/mounts` 中 `/host/mnt` 下匹配 `HOST_DISK_NAME_RE`（默认 `^usb`）的挂载点并 `statfs`，自动忽略 `/mnt/locadocker`；未挂载同名目录返回 `ok:false / 未挂载`。`server.mjs` 的 `readStorage()` 改为异步请求 sidecar，按容量生成 `16T 外挂硬盘` / `4T 外挂硬盘` 标签；采集器不可用返回 `key:"host"` 失败项，不回退容器目录。`nas-net-collector` 需在 compose 增加 `- /mnt:/host/mnt:ro`。
 - 预防：容器内目录容量不能代表宿主机物理盘；任何需要宿主机挂载信息的指标都走 sidecar 只读接口；使用 `/proc/self/mounts` 验证真实挂载而不是仅凭目录存在判断；磁盘过滤默认只识别外挂 `usb*`，避免把 `/mnt/locadocker` 内部盘混入。
+
+### 问题：卡片跨两列、主页面被趋势图与 Docker 长列表撑长
+
+**TL;DR**：所有卡片统一单格（状态区桌面三列、更多指标两列），趋势图与 Docker 容器列表从常驻面板改为点击磁贴打开的弹层；趋势弹层点击任意位置关闭，Docker 弹层仅遮罩/关闭按钮/Esc 关闭。
+
+- 问题：桌面端外挂硬盘卡与「更多指标」两个子卡跨两列、占满整行；主页面常驻趋势图与 14 个 Docker 容器列表，页面过长且移动端首屏看不到重点。
+- 根因：`.status-grid` 使用 `grid-template-areas` 让硬盘卡 `disk disk` 跨两列，`.more-grid` 给 `.env-card, .tools-card` 设置 `grid-column: 1 / -1`；趋势图与 Docker 列表作为主布局 `.main-grid` 常驻 DOM。
+- 解决：`.status-grid` 改为 `repeat(3, minmax(0,1fr))`（≤900px 单列，顺序网络 → 硬盘 → 温度）；`.more-grid` 保持两列但删除 `grid-column: 1 / -1`，移动端单列。移除主页面 `.main-grid`，CPU/内存与 Docker 磁贴改为 `<button>` 打开 `#trendSheet` / `#dockerSheet`；趋势弹层用单指标 Canvas 绘制当前/平均/最高/最低与 60 点曲线，点击 `#trendSheet` 任意位置触发 `closeTrendSheet()`；Docker 弹层保留原列表、排序、已隐藏恢复与长按隐藏，仅遮罩/关闭按钮/Esc 关闭；两者共用 `sheetFocusables` / `trapSheetTab` / `syncSheetBodyLock`。
+- 预防：新增卡片必须落在单格网格内，不要用 `grid-column: 1 / -1` 或跨列 `grid-area`；新增详情面板优先按弹层渐进披露，避免主页面常驻长列表；弹层需分别处理「点击内容是否关闭」并回归 `sheet-open`、焦点回退与 2 秒轮询重绘。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 
