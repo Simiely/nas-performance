@@ -17,6 +17,8 @@ export const DOCKER_PROXY_URL = (() => {
 })();
 export const DOCKER_CACHE_MS = 3000;
 export const METRICS_CACHE_MS = 500;
+const _storageCacheRaw = parseInt(process.env.STORAGE_CACHE_MS ?? "5000", 10);
+export const STORAGE_CACHE_MS = Number.isFinite(_storageCacheRaw) ? Math.max(0, _storageCacheRaw) : 5000;
 export const HOST_NET_SOCKET = process.env.HOST_NET_SOCKET || "/app/data/host-net.sock";
 export const IGNORED_NOTICES_PATH = path.join(DATA_PATH, "ignored-notices.json");
 export const HIDDEN_CONTAINERS_PATH = path.join(DATA_PATH, "hidden-containers.json");

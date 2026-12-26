@@ -11,6 +11,13 @@ import { $ } from "./dom.js";
       return el && !el.hidden;
     });
     document.body.classList.toggle("sheet-open", anyOpen);
+    // 弹层打开时把背景设为 inert，避免键盘/读屏落到遮罩后的内容。
+    for (const el of [document.querySelector(".topbar"), document.querySelector(".shell")]) {
+      if (!el) continue;
+      if ("inert" in el) el.inert = anyOpen;
+      if (anyOpen) el.setAttribute("aria-hidden", "true");
+      else el.removeAttribute("aria-hidden");
+    }
   }
   export function trapSheetTab(sheet, ev, closeFn) {
     if (ev.key === "Escape") {

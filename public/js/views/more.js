@@ -18,7 +18,15 @@ import { syncSheetBodyLock } from "../dialogs.js";
       $("toolOnline").textContent = "--";
       $("toolTotal").textContent = "--";
     }
-    renderTools(tools, items);
+    const toolsSig = JSON.stringify({
+      available: toolsAvailable,
+      error: tools?.error || "",
+      items: items.map((t) => [t.id, t.name || "", t.type || "", t.status || "", t.health || "", !!t.paused, t.port || "", t.url || ""]),
+    });
+    if (state.toolsSignature !== toolsSig) {
+      state.toolsSignature = toolsSig;
+      renderTools(tools, items);
+    }
     state.toolSummary = toolsAvailable && toolsTotal !== null ? `工具 ${toolsOnline}/${toolsTotal}` : "";
     updateMoreSummary();
   }

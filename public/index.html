@@ -58,7 +58,7 @@
 
       <!-- 四个核心指标：CPU / 内存 / 运行时间 / Docker 健康度；CPU、内存、Docker 可点击打开详情弹层 -->
       <section class="vitals-grid" aria-label="核心指标">
-        <button class="card tile tile-action cpu-tile" id="cpuTile" type="button" aria-haspopup="dialog" aria-controls="trendSheet">
+        <button class="card tile tile-action cpu-tile" id="cpuTile" type="button" aria-haspopup="dialog" aria-controls="trendSheet" aria-expanded="false">
           <span class="tile-head">
             <span class="tile-label">CPU 使用率</span>
             <span class="state" id="cpuState">等待</span>
@@ -67,7 +67,7 @@
           <span class="tile-sub" id="cpuSub">等待采样</span>
         </button>
 
-        <button class="card tile tile-action mem-tile" id="memTile" type="button" aria-haspopup="dialog" aria-controls="trendSheet">
+        <button class="card tile tile-action mem-tile" id="memTile" type="button" aria-haspopup="dialog" aria-controls="trendSheet" aria-expanded="false">
           <span class="tile-head">
             <span class="tile-label">内存</span>
             <span class="state" id="memState">等待</span>
@@ -85,7 +85,7 @@
           <div class="tile-sub" id="uptimeSub">系统已连续运行</div>
         </article>
 
-        <button class="card tile tile-action docker-tile" id="dockerTile" type="button" aria-haspopup="dialog" aria-controls="dockerSheet">
+        <button class="card tile tile-action docker-tile" id="dockerTile" type="button" aria-haspopup="dialog" aria-controls="dockerSheet" aria-expanded="false">
           <span class="tile-head">
             <span class="tile-label">Docker <span class="tile-label-extra">健康</span></span>
             <span class="state" id="dockerState">等待</span>
@@ -159,7 +159,7 @@
     </main>
   </div>
 
-  <!-- 值得注意详情弹层（移动端底部 sheet，桌面端居中弹层） -->
+  <!-- 值得注意详情弹层（移动端与桌面端均为居中弹层） -->
   <div class="sheet-backdrop" id="noticeSheet" hidden>
     <section class="sheet notice-sheet" role="dialog" aria-modal="true" aria-labelledby="noticeSheetTitle">
       <header class="sheet-head">

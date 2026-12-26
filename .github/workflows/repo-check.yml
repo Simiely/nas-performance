@@ -14,7 +14,6 @@ on:
       - 'server.mjs'
       - 'net-exporter.mjs'
       - 'src/**'
-      - 'shared/**'
       - 'scripts/**'
       - 'public/**'
       - 'test/**'

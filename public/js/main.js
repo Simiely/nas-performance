@@ -17,7 +17,9 @@ import { loadStorage } from "./views/disks.js";
     window.addEventListener("pagehide", () => setSuspended(true));
     window.addEventListener("pageshow", () => { if (!document.hidden) setSuspended(false); });
     $("toggleBtn").addEventListener("click", () => setPaused(!state.paused));
-    $("fsBtn").addEventListener("click", () => {
+    const fsBtn = $("fsBtn");
+    if (!document.documentElement.requestFullscreen) fsBtn.hidden = true;
+    fsBtn.addEventListener("click", () => {
       const el = document.documentElement;
       if (!document.fullscreenElement) {
         if (el.requestFullscreen) el.requestFullscreen().catch(() => {});

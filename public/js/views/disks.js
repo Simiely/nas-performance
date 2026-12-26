@@ -64,7 +64,7 @@ export function renderStorage(rawStorage, errorMessage) {
         label, path: mountPath,
         stateText: pct >= THRESHOLDS.storage.critical ? "空间不足" : "健康", stateCls: pctCls,
         body: `<div class="disk-value" title="${esc(label)} · 已用 ${esc(used)} / 共 ${esc(total)} · 剩余 ${esc(free)}"><b>${pct.toFixed(1)}</b><small>%</small></div>
-          <div class="disk-sub">已用 <b>${esc(used)}</b> / 共 ${esc(total)}</div>
+          <div class="disk-sub"><span class="disk-sub-full">已用 <b>${esc(used)}</b> / 共 ${esc(total)}</span><span class="disk-sub-compact"><b>${esc(used)}</b> / ${esc(total)}</span></div>
           <div class="disk-meta">剩余 ${esc(free)}</div>
           <div class="bar"><i class="storage ${pctCls}" style="width:${pct.toFixed(1)}%"></i></div>`,
       });

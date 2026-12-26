@@ -7,14 +7,23 @@ import { ICON_PAUSE, ICON_PLAY } from "./icons.js";
 import { render } from "./render.js";
 import { isTrendOpen, renderTrendSummary, drawTrendChart } from "./views/trend.js";
 
+  function abortInFlight() {
+    if (state.abortController) {
+      state.abortController.abort();
+      state.abortController = null;
+    }
+  }
   export async function poll() {
     if (state.inFlight || state.paused || state.suspended) return;
     state.inFlight = true;
+    const controller = new AbortController();
+    state.abortController = controller;
     try {
-      const res = await fetch(API, { cache: "no-store", headers: { accept: "application/json" } });
+      const res = await fetch(API, { cache: "no-store", headers: { accept: "application/json" }, signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (!data || data.ok !== true) throw new Error("返回数据格式异常");
+      if (state.paused || state.suspended) return;
       state.lastData = data;
       clearAlert();
       if (!state.paused && !state.suspended) {
@@ -23,6 +32,7 @@ import { isTrendOpen, renderTrendSummary, drawTrendChart } from "./views/trend.j
       }
       render(data);
     } catch (err) {
+      if (err && err.name === "AbortError") return;
       if (!state.paused && !state.suspended) {
         const raw = err && err.message ? err.message : "网络错误";
         const msg = /failed to fetch|networkerror|load failed/i.test(raw) ? "无法连接采集接口" : raw;
@@ -31,6 +41,7 @@ import { isTrendOpen, renderTrendSummary, drawTrendChart } from "./views/trend.j
         showAlert(`采集失败：${msg} · 正在自动重试${state.lastData ? "，当前显示上次数据" : "，尚未取得数据"}`, "warn");
       }
     } finally {
+      if (state.abortController === controller) state.abortController = null;
       state.inFlight = false;
     }
   }
@@ -50,6 +61,7 @@ import { isTrendOpen, renderTrendSummary, drawTrendChart } from "./views/trend.j
     btn.setAttribute("aria-label", paused ? "继续自动刷新" : "暂停自动刷新");
     btn.classList.toggle("on", paused);
     if (paused) {
+      abortInFlight();
       stopTimer();
       setConn("paused", "已暂停");
       $("updatedText").textContent = "已暂停自动刷新";
@@ -67,6 +79,7 @@ import { isTrendOpen, renderTrendSummary, drawTrendChart } from "./views/trend.j
     if (state.suspended === suspended) return;
     state.suspended = suspended;
     if (suspended) {
+      abortInFlight();
       stopTimer();
       state.hiddenAt = Date.now();
     }

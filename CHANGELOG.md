@@ -1,3 +1,21 @@
+## v1.8.0 — 2026-12-26
+
+### 按《The Pragmatic Programmer》第二轮优化：缓存协商、采集单飞、DOM 最小更新与 UI 细节
+
+- **HTTP 静态资源协商缓存**：`src/http/static.mjs` 增加进程内文件缓存（按绝对路径 + `mtimeMs + size` 失效）、SHA-256 强 ETag、`Last-Modified`、`Cache-Control: no-cache`（替代 `no-store`）、`Content-Length`、`If-None-Match`（含 `W/` 与 `*`）304 响应与 HEAD 支持，保留白名单与防目录穿越校验。
+- **请求边界加固**：`src/http/http-utils.mjs` 的 `readJsonBody` 改为分块字符串收集、字节上限 400 与统一监听清理，超限时排空请求流后返回 JSON 400 而非重置连接；`src/http/handler.mjs` 删除字符串匹配式错误分派，统一按 `AppError` 状态/消息响应，未知异常只记日志并对外返回通用 500；POST 校验 `Sec-Fetch-Site: cross-site` 返回 403（`/api/notices/restore` 不要求请求体，继续忽略空体/非法体以保持兼容）。
+- **指标缓存代际与系统快照**：`metrics-service` 缓存加入 `generation` 防御性代际令牌（失效时递增并清空，旧 promise 不写入新代缓存）；进入采集时一次性读取 `os.cpus()` 与 `os.loadavg()` 快照供 CPU / system 复用，避免重复调用；说明：Node 单线程下原缓存失效后同步区段内不会插入新 POST，因此旧 promise 读到旧偏好并非已复现竞态，代际令牌属于防御性加固。
+- **外挂硬盘短 TTL 单飞**：`config.mjs` 新增 `STORAGE_CACHE_MS`（默认 5000，`0` 禁用）；`host-sidecar.readStorage()` 对 `/disks` 并发请求共享同一 in-flight promise 并短 TTL 缓存，`/api/storage` 与 `/api/metrics` 共享结果；采集器整体不可用时不缓存，恢复后下一次请求立即可见，部分盘失败仍缓存短 TTL。
+- **前端轮询 DOM 最小更新与中止**：`runtime.js` 增加 `AbortController`，暂停/进入后台立即中止在途请求并在解析后丢弃已暂停/后台的响应；`store.js` 与各视图按结构/内容签名守卫重建，Docker 列表结构不变时只 patch 变化的指标 HTML、标题与按钮类，保留长按/焦点/点击状态；新增 `views/docker-view.js` 纯函数模块（隐藏名归一、状态文案、指标 HTML、排序、行标题、视图摘要），可 Node 单测；`renderTools` 与温度传感器按签名避免重复 innerHTML；新增 `dom.setText/setAttr`。
+- **UI 细节修复（全面 Playwright 审核后）**：1024 窄桌面四列收紧网络卡内边距并禁止 `.net-label` 换行、隐藏硬盘路径、温度只展示前 2 个传感器，消除标签换行与裁剪；≤960px 隐藏 Docker 标签 `.tile-label-extra` 解决 768 标签截断；「更多信息」卡摘要紧接标题、「点击查看」锚定底部；≤380px 硬盘副文案切换紧凑格式（如 `7.28 TB / 14.6 TB`）避免 320 截断；核心指标网格 `grid-auto-rows: 1fr` 统一手机两行高度；`.icon-btn[hidden]{display:none}` 修复不支持全屏时按钮隐藏；弹层打开对 `.topbar` / `.shell` 设置 `inert` + `aria-hidden`，趋势/弹层触发按钮同步 `aria-expanded`；清理未使用的 `.thin` / `.tiny-row` / `.tools-count` 样式与过时注释。
+- **测试与文档**：新增 `test/http.test.mjs`（ETag/304、HEAD、404、405、非法 JSON、超大请求体、跨站 403、通用 500）、`test/storage-cache.test.mjs`（并发单飞、TTL、采集器失败不缓存）、`test/docker-view.test.mjs`（Docker 视图纯函数与全部隐藏/隐藏停止容器口径）；`test/api.test.mjs` 显式设置 `STORAGE_CACHE_MS=0` 保留时序断言；`npm test` 由 7 项增至 15 项。同步更新 README / DEVELOPMENT / docs/architecture / AGENTS 与版本号 1.8.0。
+
+### 测试
+
+- `npm run check`、`npm test` 15/15 通过；`repo-kit check_repo` / `generate --check` 通过。
+- Playwright Mock 审核：320/360/390/768/1024/1440 无横向溢出/裁剪、无 <11px 文本、无 <44px 触控目标、无页面 JS 错误；四个弹层 390/1440 居中且无内部横向溢出；交互验收通过（提醒忽略/恢复、CPU/内存趋势、Docker 长按隐藏与恢复、暂停/继续）。
+- Playwright 动态验收：暂停时在途延迟响应不渲染（恢复后立即渲染最新值）；Docker 行指标变化时行节点保留、仅指标 HTML 更新；无变化轮询时温度传感器与工具行节点保留。
+
 ## v1.7.0 — 2026-12-26
 
 ### 按《The Pragmatic Programmer》重构为零依赖模块化单体

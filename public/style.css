@@ -244,6 +244,7 @@ a { -webkit-tap-highlight-color: transparent; }
 .icon-btn:active { transform: scale(0.92); }
 .icon-btn.on::before { background: rgba(255, 159, 10, 0.22); }
 .icon-btn.on { color: var(--orange); }
+.icon-btn[hidden] { display: none; }
 
 :focus-visible {
   outline: 2px solid var(--accent);
@@ -339,16 +340,17 @@ a { -webkit-tap-highlight-color: transparent; }
   background: var(--blue);
   transition: width 0.55s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
-.bar.thin { height: 3px; margin-top: 10px; }
 .bar .storage { background: var(--accent); }
 
 /* ---------- core vitals ---------- */
 .vitals-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 14px;
   margin-bottom: 14px;
 }
+.vitals-grid .tile { height: 100%; }
 
 .tile {
   display: flex;
@@ -518,6 +520,7 @@ button.tile {
   font-weight: 500;
   color: var(--secondary);
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 .net-item b {
   font-size: 23px;
@@ -680,6 +683,7 @@ button.tile {
   font-variant-numeric: tabular-nums;
 }
 .disk-sub b { font-weight: 600; color: var(--secondary); }
+.disk-sub-compact { display: none; }
 .disk-meta {
   margin-top: 1px;
   font-size: 11px;
@@ -706,17 +710,6 @@ button.tile {
 .disk-panel .state.idle + .disk-body .disk-err { color: var(--tertiary); }
 
 /* ---------- docker list (inside modal sheet) ---------- */
-.tools-count {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  font-size: 12px;
-  color: var(--tertiary);
-  white-space: nowrap;
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-.tools-count b { font-size: 15px; font-weight: 600; color: var(--label); }
 
 .docker-toolbar {
   display: flex;
@@ -1473,7 +1466,7 @@ body.sheet-open { overflow: hidden; }
 .more-tile .tile-head { margin-bottom: 8px; }
 .more-tile-arrow { margin-top: -3px; }
 .more-tile-summary {
-  margin-top: auto;
+  margin-top: 4px;
   font-size: 13px;
   line-height: 1.45;
   font-weight: 600;
@@ -1487,8 +1480,8 @@ body.sheet-open { overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .more-tile .more-tile-hint {
-  margin-top: 3px;
-  padding-top: 0;
+  margin-top: auto;
+  padding-top: 6px;
   color: var(--tertiary);
 }
 .more-sheet { max-width: 720px; }
@@ -1571,23 +1564,29 @@ body.sheet-open { overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 .kv dd.muted { color: var(--tertiary); }
-.tiny-row {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  margin-top: 9px;
-  font-size: 11.5px;
-  color: var(--tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.tiny-row b { font-weight: 500; color: var(--secondary); }
 
 /* ---------- responsive ---------- */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .status-grid .net-panel { grid-column: 1 / -1; }
+  .tile-label-extra { display: none; }
   .chart-wrap { min-height: 200px; height: 200px; }
+}
+
+@media (min-width: 961px) and (max-width: 1120px) {
+  .net-panel { padding: 15px 14px 14px; }
+  .net-panel .panel-head { margin-bottom: 9px; }
+  .net-item:first-child { padding-right: 11px; }
+  .net-item + .net-item { padding-left: 13px; }
+  .net-top { gap: 6px; margin-bottom: 7px; }
+  .net-icon { width: 22px; height: 22px; }
+  .net-label { font-size: 12px; }
+  .net-item b { font-size: 21px; }
+  .disk-path { display: none; }
+  .temp-panel { padding: 14px 14px 13px; }
+  .temp-body { gap: 10px; }
+  .temp-value b { font-size: 38px; }
+  .temp-panel .sensor:nth-child(n+3) { display: none; }
 }
 
 @media (max-width: 720px) {
@@ -1717,8 +1716,6 @@ body.sheet-open { overflow: hidden; }
   .trend-stats { gap: 12px; }
   .trend-stats b { font-size: 13px; }
   .trend-close-hint { padding: 10px 16px 12px; }
-  .tools-count { font-size: 11.5px; }
-  .tools-count b { font-size: 14px; }
   .tool-row { min-height: 54px; padding: 9px 0; gap: 8px; }
   .tool-main { gap: 10px; }
   .tool-name { font-size: 15px; }
@@ -1742,7 +1739,6 @@ body.sheet-open { overflow: hidden; }
   .kv > div { padding: 7px 0; align-items: flex-start; }
   .kv dd { max-width: 68%; }
   .sensor-list { font-size: 12px; }
-  .tiny-row { font-size: 11.5px; }
 }
 
 @media (max-width: 380px) {
@@ -1781,6 +1777,8 @@ body.sheet-open { overflow: hidden; }
   .disk-title .panel-title { font-size: 12.5px; }
   .disk-value b { font-size: 33px; }
   .disk-sub { font-size: 11px; }
+  .disk-sub-full { display: none; }
+  .disk-sub-compact { display: inline; }
   .temp-value b { font-size: 38px; }
   .temp-label { font-size: 11px; }
 

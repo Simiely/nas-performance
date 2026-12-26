@@ -22,7 +22,8 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 - **「值得注意」顶部按钮 + 弹层**：桌面端顶部显示全宽提醒按钮，移动端收进顶部栏铃铛图标按钮（均带数量徽标），点击打开居中详情弹窗（移动端与桌面统一居中 dialog，支持 Esc / 遮罩关闭与焦点回退）；聚合 Docker 不可用、容器异常/重启/暂停/已停止/统计失败、Tools Center 不可用、WAN 不可用、存储挂载异常、温度/CPU/内存/存储阈值等（被隐藏容器的 Docker 提醒自动跳过）；单条可忽略并持久化到 `/app/data/ignored-notices.json`，忽略后按钮与弹层数字立即减少，支持一键恢复已忽略。原页面底部常驻「注意事项」已移除。
 - **网络使用（WAN）**：展示 NAS 宿主路由器默认路由接口（如 `eth0`）的下行/上行实时速率与累计字节；不把容器网卡流量误当整机 WAN。
 - **外挂硬盘（每块盘一张卡片）**：每块宿主机外挂盘单独一张卡片（如 `16T 外挂硬盘`、`4T 外挂硬盘`），显示状态胶囊、大号使用率、`已用 x / 共 y` 与容量条；异常盘单独标红。
-- **状态区卡片统一**：桌面端网络使用 / 16T 硬盘 / 4T 硬盘 / 温度四张卡同行等宽等高，「更多信息」同尺寸位于下一行左侧；≤900px 两列，网络使用整行，两块硬盘并排各占一格，温度与「更多信息」并排各占一格（≤720px 温度卡隐藏传感器胶囊，保留大号温度与副文案）。
+- **状态区卡片统一**：桌面端网络使用 / 16T 硬盘 / 4T 硬盘 / 温度四张卡同行等宽等高，「更多信息」同尺寸位于下一行左侧；≤960px 两列，网络使用整行，两块硬盘并排各占一格，温度与「更多信息」并排各占一格（≤720px 温度卡隐藏传感器胶囊，保留大号温度与副文案）；961–1120px 桌面四列时收窄网络卡内边距、隐藏硬盘路径、温度仅展示前 2 个传感器胶囊，避免窄列换行与裁剪。
+- **轮询与资源优化**：静态资源带强 ETag / Last-Modified 协商缓存（`Cache-Control: no-cache`，命中 `If-None-Match` 返回 304，进程内按 mtime + size 缓存文件内容）；`/api/metrics` 500ms 缓存带代际令牌与 `os.cpus()`/`os.loadavg()` 单次快照；外挂硬盘 `/disks` 采集 5 秒短 TTL 单飞（整体采集器不可用时不缓存以便立即恢复）；前端轮询使用 `AbortController`（暂停/进入后台立即中止在途请求并丢弃过期响应），只对有变化的结构/签名重建 DOM（Docker 行结构不变时仅替换指标 HTML，温度、工具列表按签名守卫），弹层打开时背景设置 `inert` + `aria-hidden`。
 - **温度**：读取容器可见的 thermal/hwmon 最高温度与传感器分组；不可用时明确显示「不可用/需宿主权限」，不伪造数据。
 - **外挂硬盘健康与占用**：「外挂硬盘」卡（单格卡片，移动端位于网络使用卡下方）只展示宿主机外挂盘（如 `16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`，对应 `HOST_DISK_NAME_RE` 识别的 `/mnt/usb*` 挂载点），不再展示容器 `/app/tools`、`/app/data` 目录；每块盘显示健康状态、使用率、`已用 x / 共 y` 与独立容量条；正常时标题胶囊显示「健康」，任一外挂盘未挂载或采集器不可用显示「部分异常 / 加载失败」、该行标红并生成 `storage:unavailable:<key>` 提醒。容量只在每次打开页面时通过 `GET /api/storage` 读取一次，不随 2 秒轮询刷新。SMART/物理硬盘健康仍以「需宿主权限」占位，不伪造数据。
 - **CPU / 内存趋势弹层**：点击 CPU 或内存磁贴打开对应指标趋势弹层（当前值、平均/最高/最低、0/50/100% 轴、最近 60 个采样点、2 秒/次、桌面悬停 tooltip）；点击弹层任意位置（图表内容或空白区域）即可关闭，支持 Esc 与焦点回退；弹层打开时随轮询实时更新。
@@ -38,8 +39,8 @@ public/shared/contract.mjs         # 前后端共享契约：阈值 / 严重级�
 src/config.mjs              # 环境变量与路径配置
 src/domain/                 # 纯领域逻辑（无 IO）：提醒策略 / 偏好校验 / 硬盘归一化
 src/adapters/               # 外部 IO：procfs / thermal / host sidecar / Docker / Tools Center / JSON 存储
-src/application/            # 用例编排：metrics-service（500ms 缓存合并）/ preferences-service（统一失效）
-src/http/                   # 显式路由表、静态白名单、请求体解析
+src/application/            # 用例编排：metrics-service（500ms 缓存 + 代际令牌 + 系统快照）/ preferences-service（统一失效）
+src/http/                   # 显式路由表、静态白名单（ETag/304/内存缓存）、请求体解析与边界
 public/js/                  # 原生 ESM 前端：main / runtime / render / api / store / views/*
 ```
 
@@ -78,6 +79,7 @@ node server.mjs 8100
 | `DATA_DIR` | `/app/data` | 数据目录（密码/日志/AI 令牌/设置） |
 | `HOST_MNT_DIR` / `HOST_MNT_PREFIX` | `/host/mnt` / `/mnt` | sidecar 容器内外挂盘挂载根目录与返回给界面的宿主机路径前缀 |
 | `HOST_DISK_NAME_RE` | `^usb` | sidecar 识别外挂盘挂载点目录名的正则（默认 `usb1`、`usb2`） |
+| `STORAGE_CACHE_MS` | `5000` | 外挂硬盘 `/disks` 单飞结果短 TTL 缓存毫秒数；`0` 表示禁用缓存（测试用） |
 
 ## NAS 部署
 
@@ -97,21 +99,23 @@ curl http://<平台地址>:2626/tool/nas-performance/api/storage
 |---|---|---|
 | GET | `/health` | 健康检查 `{"ok":true,"ts":...}` |
 | GET | `/api/metrics` | 指标 JSON 快照（页面每 2 秒请求，500ms 缓存合并并发；包含 `notices`、`ignoredNoticeCount`、`hiddenContainers`） |
-| GET | `/api/storage` | 外挂硬盘健康与容量 `{"ok":true,"ts":...,"storage":[...]}`（页面每次打开请求一次，不随轮询刷新；`label` 如 `16T 外挂硬盘`，`path` 如 `/mnt/usb2`） |
-| GET | `/`、`/index.html`、`/style.css`、`/js/*.js`、`/public/shared/contract.mjs` | 前端静态资源（原生 ESM 模块，无构建步骤） |
+| GET | `/api/storage` | 外挂硬盘健康与容量 `{"ok":true,"ts":...,"storage":[...]}`（页面每次打开请求一次；服务端 5 秒短 TTL 单飞，`/api/metrics` 共享同一采集结果；`label` 如 `16T 外挂硬盘`，`path` 如 `/mnt/usb2`） |
+| GET/HEAD | `/`、`/index.html`、`/style.css`、`/js/*.js`、`/public/shared/contract.mjs` | 前端静态资源（原生 ESM 模块，无构建步骤；强 ETag/Last-Modified，`If-None-Match` 命中返回 304，支持 HEAD） |
 | POST | `/api/notices/ignore` | body `{"id":"..."}` 持久化忽略单条提醒 |
 | POST | `/api/notices/restore` | 清空忽略列表，恢复全部提醒 |
 | POST | `/api/docker/hide` | body `{"name":"<容器名>"}` 持久化隐藏容器（隐藏后不再触发状态高亮与提醒；原始计数不变） |
 | POST | `/api/docker/unhide` | body `{"name":"<容器名>"}` 恢复单个，或 `{"all":true}` 恢复全部隐藏容器 |
 
+请求边界：POST 体上限 4096 字节，超过返回 400 JSON「请求体过大」（不会直接断开连接）；需要 JSON 请求体的写接口遇到非法 JSON 返回 400「请求体不是合法 JSON」（`/api/notices/restore` 不要求请求体，忽略空体/非法体以保持兼容）；`Sec-Fetch-Site: cross-site` 的写入请求返回 403「禁止跨站写入」；未知异常统一记录服务端日志并对外返回 500「服务器内部错误」。
+
 ## 开发与验收
 
 ```bash
 npm run check   # 跨平台逐文件语法校验（scripts/check.mjs）
-npm test        # node:test 集成测试 + 领域单测（共 7 项）
+npm test        # node:test 集成测试 + 领域/HTTP/缓存/Docker 视图单测（共 15 项）
 ```
 
-前端验收标准：无外部 CDN、无 JS 报错；390/360/320 移动端与 1440 桌面端无横向溢出、无文本裁剪、无小于 11px 文本；移动端顶部导航栏 44px 且「值得注意」为顶部栏图标按钮（不占整行卡片）、卡片顺序为网络→（16T 硬盘与 4T 硬盘并排）→（温度与更多信息并排）；每块硬盘独立卡片、状态区卡片同宽同高；所有按钮与工具行触控区 ≥44×44px；所有卡片只占一个网格位置（无跨列）；通知、趋势、Docker、更多信息四个弹层在移动端与桌面端统一居中展示且不超出视口；CPU/内存磁贴打开趋势弹层且点击内容或空白即关闭，Docker 磁贴打开容器弹层且点击遮罩/关闭按钮/Esc 关闭，更多信息卡片打开弹窗且内部点击不关闭、遮罩/Esc 关闭；「值得注意」弹层支持 Esc/遮罩关闭与焦点回退，忽略后数量即时减少；外挂硬盘卡只展示宿主机外挂盘（如 `16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`）、不出现 `/app/tools` `/app/data` 目录，且 `/api/storage` 每次打开只请求一次；Docker 隐藏按钮平时隐藏、长按（桌面悬停/聚焦）展开且长按不误触跳转，隐藏/恢复不改变运行数与总数，但隐藏后状态胶囊不再因这些容器黄色高亮且相关提醒消失。
+前端验收标准：无外部 CDN、无 JS 报错；320/360/390/768/1024/1440 无横向溢出、无文本裁剪、无小于 11px 文本；CPU/内存行高一致、≤380px 硬盘副文案使用紧凑格式、≤960px 隐藏 Docker 标签额外字样、961–1120px 网络标签不换行、温度与路径不裁剪；移动端顶部导航栏 44px 且「值得注意」为顶部栏图标按钮（不占整行卡片）、卡片顺序为网络→（16T 硬盘与 4T 硬盘并排）→（温度与更多信息并排）；每块硬盘独立卡片、状态区卡片同宽同高；所有按钮与工具行触控区 ≥44×44px；所有卡片只占一个网格位置（无跨列）；通知、趋势、Docker、更多信息四个弹层在移动端与桌面端统一居中展示且不超出视口；CPU/内存磁贴打开趋势弹层且点击内容或空白即关闭，Docker 磁贴打开容器弹层且点击遮罩/关闭按钮/Esc 关闭，更多信息卡片打开弹窗且内部点击不关闭、遮罩/Esc 关闭；「值得注意」弹层支持 Esc/遮罩关闭与焦点回退，忽略后数量即时减少；外挂硬盘卡只展示宿主机外挂盘（如 `16T 外挂硬盘 /mnt/usb2`、`4T 外挂硬盘 /mnt/usb1`）、不出现 `/app/tools` `/app/data` 目录，且 `/api/storage` 每次打开只请求一次；Docker 隐藏按钮平时隐藏、长按（桌面悬停/聚焦）展开且长按不误触跳转，隐藏/恢复不改变运行数与总数，但隐藏后状态胶囊不再因这些容器黄色高亮且相关提醒消失。
 
 仓库校验命令（repo-kit 机器层）见 [`docs/usage.md`](docs/usage.md)。
 

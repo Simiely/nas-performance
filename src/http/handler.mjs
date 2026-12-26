@@ -31,8 +31,8 @@ const POST_ROUTES = {
   },
 };
 
-function isBadBodyError(e) {
-  return e && (e.message === "请求体过大" || e.message === "请求体不是合法 JSON");
+function isCrossSiteRequest(req) {
+  return String(req.headers["sec-fetch-site"] || "").toLowerCase() === "cross-site";
 }
 
 export function createRequestHandler() {
@@ -47,19 +47,17 @@ export function createRequestHandler() {
         return sendJson(res, 404, { ok: false, error: "not found" }, req.method);
       }
       if (req.method === "POST") {
+        if (isCrossSiteRequest(req)) return sendJson(res, 403, { ok: false, error: "禁止跨站写入" }, req.method);
         const handler = POST_ROUTES[p];
         if (!handler) return sendJson(res, 404, { ok: false, error: "not found" }, req.method);
-        try {
-          return sendJson(res, 200, await handler(req), req.method);
-        } catch (e) {
-          if (isBadBodyError(e)) return sendJson(res, 400, { ok: false, error: e.message || "请求体解析失败" }, req.method);
-          throw e;
-        }
+        return sendJson(res, 200, await handler(req), req.method);
       }
       res.writeHead(405, { "Content-Type": "application/json; charset=utf-8", Allow: "GET, HEAD, POST" });
       res.end(JSON.stringify({ ok: false, error: "method not allowed" }));
     } catch (e) {
-      if (!res.headersSent) sendJson(res, e instanceof AppError ? e.status : 500, { ok: false, error: e.message || String(e) });
+      const known = e instanceof AppError;
+      if (!known) console.error("[nas-performance] unhandled error:", e);
+      if (!res.headersSent) sendJson(res, known ? e.status : 500, { ok: false, error: known ? e.message : "服务器内部错误" }, req.method);
       else res.end();
     }
   };

@@ -1,5 +1,5 @@
 import http from "node:http";
-import { HOST_NET_SOCKET } from "../config.mjs";
+import { HOST_NET_SOCKET, STORAGE_CACHE_MS } from "../config.mjs";
 import { normalizeHostDisk } from "../domain/storage.mjs";
 
 /* ------------------------- Host sidecar (/net, /disks) ------------------------- */
@@ -102,7 +102,8 @@ export async function sampleNetwork() {
 }
 
 
-export async function readStorage() {
+let storageCache = { at: 0, data: null, promise: null };
+async function fetchStorageFresh() {
   try {
     const data = await fetchHostSocket("/disks");
     const disks = Array.isArray(data.disks) ? data.disks : [];
@@ -113,4 +114,22 @@ export async function readStorage() {
       error: hostDisksErrorMessage(err), totalBytes: 0, usedBytes: 0, freeBytes: 0, usagePct: 0,
     }];
   }
+}
+export function readStorage() {
+  const now = Date.now();
+  if (STORAGE_CACHE_MS > 0 && storageCache.data && now - storageCache.at < STORAGE_CACHE_MS) return Promise.resolve(storageCache.data);
+  if (storageCache.promise) return storageCache.promise;
+  const promise = fetchStorageFresh().then((data) => {
+    // 采集器完全不可用时不缓存，恢复后下一次轮询立即可见；部分磁盘失败仍缓存短 TTL。
+    const sidecarDown = data.length === 1 && data[0].key === "host" && data[0].ok === false;
+    if (!sidecarDown) {
+      storageCache.at = Date.now();
+      storageCache.data = data;
+    }
+    return data;
+  }).finally(() => {
+    if (storageCache.promise === promise) storageCache.promise = null;
+  });
+  storageCache.promise = promise;
+  return promise;
 }

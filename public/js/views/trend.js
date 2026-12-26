@@ -45,6 +45,8 @@ import { setupCanvas, drawPoint, drawSeries, AXIS_FONT, CHART_PAD_L, CHART_PAD_R
     state.trendMetric = next;
     state.trendHoverIndex = null;
     $("trendTip").hidden = true;
+    $("cpuTile").setAttribute("aria-expanded", next === "cpu" ? "true" : "false");
+    $("memTile").setAttribute("aria-expanded", next === "mem" ? "true" : "false");
     renderTrendSummary();
     if (!sheet.hidden) { drawTrendChart(); return; }
     state.trendFocus = document.activeElement;
@@ -62,6 +64,8 @@ import { setupCanvas, drawPoint, drawSeries, AXIS_FONT, CHART_PAD_L, CHART_PAD_R
     sheet.hidden = true;
     state.trendHoverIndex = null;
     $("trendTip").hidden = true;
+    $("cpuTile").setAttribute("aria-expanded", "false");
+    $("memTile").setAttribute("aria-expanded", "false");
     syncSheetBodyLock();
     const prev = state.trendFocus;
     state.trendFocus = null;

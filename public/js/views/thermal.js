@@ -1,4 +1,5 @@
 import { $ } from "../dom.js";
+import { state } from "../store.js";
 import { esc, num, thermalLevel } from "../format.js";
 import { setState } from "../ui.js";
 
@@ -32,8 +33,13 @@ import { setState } from "../ui.js";
     $("thermalSub").title = tmax === null
       ? (thermal.reason || "")
       : sensors.map((s) => `${s.full} ${Number(s.celsius).toFixed(1)}°C`).join(" · ");
-    $("thermalSensors").innerHTML = sensors.length
+    const sensorsHtml = sensors.length
       ? sensors.map((s) => `<span class="sensor" title="${esc(s.full)}">${esc(s.chip)}<b>${Number(s.celsius).toFixed(1)}°</b></span>`).join("")
       : `<span class="sensor">无传感器数据</span>`;
-    $("thermalSensors").title = sensorsAll.map((s) => `${s.name} ${Number(s.celsius).toFixed(1)}°C`).join(" · ");
+    if (state.thermalSensorsSignature !== sensorsHtml) {
+      state.thermalSensorsSignature = sensorsHtml;
+      $("thermalSensors").innerHTML = sensorsHtml;
+    }
+    const sensorsTitle = sensorsAll.map((s) => `${s.name} ${Number(s.celsius).toFixed(1)}°C`).join(" · ");
+    if ($("thermalSensors").title !== sensorsTitle) $("thermalSensors").title = sensorsTitle;
   }

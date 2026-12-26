@@ -8,13 +8,22 @@ import { getDocker } from "../adapters/docker-proxy.mjs";
 import { readIgnoredNoticeIds, readHiddenContainerNames } from "../adapters/preferences-store.mjs";
 import { buildNotices } from "../domain/health-policy.mjs";
 
-const metricsCache = { at: 0, data: null, promise: null };
-export function invalidateMetricsCache() { metricsCache.at = 0; metricsCache.data = null; }
+const metricsCache = { at: 0, data: null, generation: 0, promise: null, promiseGeneration: -1 };
+export function invalidateMetricsCache() {
+  metricsCache.generation += 1;
+  metricsCache.at = 0;
+  metricsCache.data = null;
+  metricsCache.promise = null;
+}
 export async function getMetrics() {
   const now = Date.now();
   if (metricsCache.data && now - metricsCache.at < METRICS_CACHE_MS) return metricsCache.data;
-  if (metricsCache.promise) return metricsCache.promise;
-  metricsCache.promise = (async () => {
+  const generation = metricsCache.generation;
+  if (metricsCache.promise && metricsCache.promiseGeneration === generation) return metricsCache.promise;
+  const promise = (async () => {
+    const cpus = os.cpus();
+    const cores = cpus.length;
+    const load = os.loadavg();
     const cpu = sampleCpu();
     const memory = readMemory();
     const thermal = readThermal();
@@ -34,18 +43,18 @@ export async function getMetrics() {
         arch: process.arch,
         node: process.version,
         cpuModel: readCpuModel(),
-        cores: os.cpus().length,
-        loadavg: os.loadavg().map((n) => Math.round(n * 100) / 100),
+        cores,
+        loadavg: load.map((n) => Math.round(n * 100) / 100),
         uptimeSec: readUptimeSec(),
         tcVersion: ver && ver.version ? ver.version : null,
       },
       cpu: {
         usagePct: cpu.usagePct,
         perCorePct: cpu.perCorePct || [],
-        load1: Math.round((os.loadavg()[0] || 0) * 100) / 100,
-        load5: Math.round((os.loadavg()[1] || 0) * 100) / 100,
-        load15: Math.round((os.loadavg()[2] || 0) * 100) / 100,
-        cores: os.cpus().length,
+        load1: Math.round((load[0] || 0) * 100) / 100,
+        load5: Math.round((load[1] || 0) * 100) / 100,
+        load15: Math.round((load[2] || 0) * 100) / 100,
+        cores,
       },
       memory,
       storage,
@@ -69,9 +78,13 @@ export async function getMetrics() {
         "温度取容器可见 thermal / hwmon 最高值；外挂硬盘容量由宿主机只读 sidecar 采集 /mnt/usb* 挂载点，SMART 需宿主机权限",
       ],
     };
-    metricsCache.at = Date.now();
-    metricsCache.data = data;
+    if (metricsCache.generation === generation) {
+      metricsCache.at = Date.now();
+      metricsCache.data = data;
+    }
     return data;
   })();
-  try { return await metricsCache.promise; } finally { metricsCache.promise = null; }
+  metricsCache.promise = promise;
+  metricsCache.promiseGeneration = generation;
+  try { return await promise; } finally { if (metricsCache.promise === promise) metricsCache.promise = null; }
 }

@@ -20,10 +20,13 @@ nas-performance/
 │   ├── application/     # 用例：metrics-service（缓存合并）/ preferences-service（校验 + 原子写 + 统一失效）
 │   └── http/            # handler（显式路由表）/ http-utils / static（白名单 + 防穿越）
 ├── net-exporter.mjs     # host 网络只读 sidecar：WAN /proc/net/dev + 宿主机外挂盘 /mnt/usb*，写 Unix socket
-├── public/              # 原生 HTML/CSS + public/js/ ESM 模块（main / runtime / render / api / store / views/*）
+├── public/              # 原生 HTML/CSS + public/js/ ESM 模块（main / runtime / render / api / store / views/*，含纯函数 docker-view.js）
 ├── scripts/check.mjs    # 跨平台逐文件语法检查
 ├── test/api.test.mjs    # node:test 黑盒集成测试
 ├── test/domain.test.mjs # node:test 领域单测
+├── test/http.test.mjs   # 静态协商缓存 / HEAD / 请求边界 / 通用 500
+├── test/storage-cache.test.mjs # 外挂硬盘 TTL 单飞与失败不缓存
+├── test/docker-view.test.mjs   # Docker 视图纯函数与隐藏口径
 ├── manifest.json        # Tools Center V2 工具声明（runtime: node，port: 8100）
 ├── docs/                # 文档导航、使用说明、架构细则、生成索引
 ├── schema/              # taxonomy / sources / frontmatter schema / kit.lock / agents 模板
@@ -33,9 +36,9 @@ nas-performance/
 
 数据流：
 
-1. 浏览器访问 `/tool/nas-performance/`，页面在前台可见时每 2 秒请求 `/api/metrics`，后端 500ms 缓存合并并发请求；前端渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 更多信息单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
-2. `src/http/handler.mjs` 将请求交给 `src/application/metrics-service.mjs`，按需调用 `src/adapters/*` 采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进程内没有后台定时采样。
-3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
+1. 浏览器访问 `/tool/nas-performance/`，静态资源走强 ETag/Last-Modified 协商缓存（命中 304，文件内容按 mtime + size 进程内缓存）；页面在前台可见时每 2 秒请求 `/api/metrics`（可中止的 `AbortController` 请求），后端 500ms 缓存合并并发请求并带代际令牌；前端按签名最小更新 DOM（Docker 行仅 patch 指标 HTML，工具与温度按签名守卫），渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 更多信息单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「更多信息」方形卡片打开的弹窗。
+2. `src/http/handler.mjs` 将请求交给 `src/application/metrics-service.mjs`，按需调用 `src/adapters/*` 采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进入采集时一次性读取 `os.cpus()` / `os.loadavg()` 快照复用；进程内没有后台定时采样。
+3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。`/disks` 读取在 `src/adapters/host-sidecar.mjs` 做短 TTL（`STORAGE_CACHE_MS`，默认 5000ms）单飞缓存，`/api/storage` 与 `/api/metrics` 共享；采集器整体不可用时不缓存，恢复后立即可见。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
 5. 提醒列表由 `src/domain/health-policy.mjs` 汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 经 `src/application/preferences-service.mjs` 校验后持久化到 `DATA_DIR/hidden-containers.json`（原子写，并统一失效指标缓存）：前端过滤列表并用未隐藏容器判定状态胶囊高亮，服务端 `buildNotices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 原始计数与卡片副文案「N 未运行」仍按全部容器统计。排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
 
@@ -168,6 +171,25 @@ nas-performance/
 - 根因：硬盘卡渲染为单个 `section.disk-panel` 内部 `disk-mounts` 列表，网格只有 3 列；更多信息按钮样式写死 `aspect-ratio:1` 与固定宽高。
 - 解决：不在网格中套中间容器（避免 `display: contents` 的无障碍树问题），`renderStorage()` 先移除旧 `.disk-panel` 再在 `#tempPanel` 前插入每块盘独立的 `article.card.panel.disk-panel`（标题 + 状态胶囊 + 大号使用率 + 已用/共 + 容量条）；`.shell`/顶部栏最大宽 1200px，桌面 `.status-grid` 四列等宽，≤900px 两列且只有 `.net-panel` 整行；`#moreTile` 直接作为网格项并与状态卡片同尺寸；统一 `--status-card-h`（158/132/124px）并设 `.status-grid { grid-auto-rows: 1fr }` 让所有行等高，移动端硬盘卡隐藏路径与「剩余」副行。
 - 预防：状态区新增/拆分卡片时按卡片数量调整列数，不把多块盘塞进一张卡；所有状态区卡片共用 `--status-card-h`，改布局需回归 320/360/390/768/1024/1440 的同宽同高与无溢出。
+
+
+### 问题：每 2 秒轮询全量重建 DOM、静态资源每次全量重下、重复读盘与采集
+
+**TL;DR**：按 Pragmatic Programmer 的「消除重复 / 短生命周期边界 / 正交」做第二轮优化：静态资源 ETag 协商缓存 + 进程内缓存；外挂硬盘 `/disks` 短 TTL 单飞；`/api/metrics` 缓存代际令牌与系统快照；前端可中止请求、签名守卫与 Docker 行最小 patch。
+
+- 问题：页面每 2 秒重绘 Docker/工具/温度内部 HTML 会丢失长按/焦点状态；静态文件每次同步读盘且 `no-store` 每次重下；并发 `/api/storage` 与 `/api/metrics` 各触发一次 `/disks`；暂停后返回的在途响应仍会覆盖界面；未知异常可能泄露内部信息或超大请求体直接断连。
+- 根因：缺少 HTTP 缓存协商、缺少采集单飞/短 TTL、DOM 更新粒度过粗、请求无取消信号；`readJsonBody` 与错误处理边界不统一。
+- 解决：`src/http/static.mjs` 内存缓存（mtime + size 失效）+ SHA-256 强 ETag + `no-cache`/304/HEAD；`http-utils` 分块读体、字节上限 400、超限排空请求流；`handler` 统一 `AppError` 分派与通用 500、跨站写入 403；`metrics-service` 缓存 generation 与单次 `os.cpus()`/`os.loadavg()` 快照；`host-sidecar.readStorage()` 单飞 + 5 秒 TTL（采集器整体故障不缓存）；前端 `AbortController`、签名守卫、Docker 行结构不变时仅替换指标 HTML，并抽离纯函数 `views/docker-view.js`。**结论校准**：Node 单线程下原缓存失效后的同步区段不会插入新 POST，旧 promise 读到旧偏好并非已复现竞态，generation 令牌属于防御性加固。
+- 预防：新增慢变化采集必须评估能否单飞/短 TTL；新增轮询渲染按稳定签名或节点 patch，避免整块 innerHTML 重建；新增写接口统一走 `readJsonBody` 与 `AppError`；静态资源保持白名单与防目录穿越；回归 `npm test` 的 HTTP/缓存/视图单测与动态 Playwright 校验。
+
+### 问题：窄桌面四列与 320/768 细节布局瑕疵
+
+**TL;DR**：全面 Playwright 审核后修正 1024 四列过窄、768 Docker 标签截断、更多信息卡摘要留白、320 硬盘副文案截断、390 核心磁贴行高不齐与全屏按钮隐藏样式。
+
+- 问题：1024 四列时「WAN 下行」折行、硬盘路径 `/mnt/...` 与温度第 4 个传感器芯片被裁剪；768 Docker 标签显示为「Docker ...」；更多信息卡摘要被 `margin-top:auto` 推到底部形成大空白；320 硬盘副文案溢出；390 两行核心磁贴高度相差 1.3px；`icon-btn[hidden]` 被作者样式覆盖。
+- 根因：四列断点覆盖 1024 窄卡片但没有中间宽度收紧策略；`.tile-label-extra` 只在 ≤720px 隐藏；更多信息卡沿用通用底部对齐；硬盘副文案没有紧凑版本；`.vitals-grid` 未设置等行高；`display:grid` 覆盖原生 `hidden`。
+- 解决：新增 961–1120px 媒体查询收紧网络卡内边距与字号、`.net-label{white-space:nowrap}`、隐藏 `.disk-path`、温度只显示前 2 个传感器；状态区两列断点上调至 ≤960px 并在该断点隐藏 `.tile-label-extra`；更多信息摘要 `margin-top:4px`、提示 `margin-top:auto`；硬盘卡输出完整/紧凑两套副文案并在 ≤380px 切换；`.vitals-grid` 设 `grid-auto-rows:1fr` 且 `.vitals-grid .tile{height:100%}`；新增 `.icon-btn[hidden]{display:none}`；同步清理未使用样式 `.thin`/`.tiny-row`/`.tools-count`。
+- 预防：新增响应式规则必须在 320/360/390/768/1024/1440 全部复跑溢出/裁剪/行高/触控目标审核；不要只在最大与最小宽度抽检；纯展示文案变更同时检查窄卡片溢出。
 
 ### 问题：部署到 Tools Center 后本地工具入口无法点击跳转
 

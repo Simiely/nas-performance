@@ -1,4 +1,5 @@
 import { LIMITS } from "../../public/shared/contract.mjs";
+import { AppError } from "../errors.mjs";
 
 export function sendJson(res, status, obj, method = "GET") {
   const body = JSON.stringify(obj);
@@ -9,22 +10,49 @@ export function sendJson(res, status, obj, method = "GET") {
 
 export async function readJsonBody(req, maxBytes = LIMITS.maxJsonBodyBytes) {
   return new Promise((resolve, reject) => {
-    let raw = "";
+    const chunks = [];
     let size = 0;
-    req.setEncoding("utf8");
-    req.on("data", (chunk) => {
+    let settled = false;
+    const cleanup = () => {
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+      req.off("aborted", onAborted);
+    };
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const fail = (message) => finish(new AppError(message, 400));
+    const onData = (chunk) => {
+      if (settled) return;
       size += Buffer.byteLength(chunk);
       if (size > maxBytes) {
-        reject(new Error("请求体过大"));
-        req.destroy();
+        // 不销毁请求流：停止收集后把剩余字节丢弃，让上层能正常返回 400。
+        chunks.length = 0;
+        fail("请求体过大");
+        req.resume();
         return;
       }
-      raw += chunk;
-    });
-    req.on("end", () => {
+      chunks.push(chunk);
+    };
+    const onEnd = () => {
+      if (settled) return;
+      const raw = chunks.join("");
+      settled = true;
+      cleanup();
       if (!raw.trim()) return resolve({});
-      try { resolve(JSON.parse(raw)); } catch { reject(new Error("请求体不是合法 JSON")); }
-    });
-    req.on("error", reject);
+      try { resolve(JSON.parse(raw)); } catch { reject(new AppError("请求体不是合法 JSON", 400)); }
+    };
+    const onError = (err) => finish(err);
+    const onAborted = () => fail("请求已中止");
+    req.setEncoding("utf8");
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+    req.on("aborted", onAborted);
   });
 }
