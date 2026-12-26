@@ -79,8 +79,6 @@ export function buildDockerView(docker, rawHidden, sort) {
       subText: "Docker 只读代理未连接",
       sheetSubText: "只读代理未连接",
       tileAria: "Docker 健康：只读代理未连接，点击查看详情",
-      noteText: "经 docker-socket-proxy 只读读取全部容器；当前代理不可用",
-      missingStats: 0,
     };
   }
   if (!items.length) {
@@ -91,8 +89,6 @@ export function buildDockerView(docker, rawHidden, sort) {
       subText: "暂无 Docker 容器",
       sheetSubText: "0 / 0 运行中 · 暂无容器",
       tileAria: "Docker 健康：暂无 Docker 容器，点击查看详情",
-      noteText: "经只读 Docker 代理读取全部容器状态与 CPU / 内存占用",
-      missingStats: 0,
     };
   }
 
@@ -115,12 +111,6 @@ export function buildDockerView(docker, rawHidden, sort) {
   if (!subParts.length) subParts.push(unhealthy > 0 ? "其余运行中" : "全部正常");
   const subText = subParts.join(" · ");
 
-  const missingStats = visibleItems.filter((c) => c.state === "running" && !c.statsAvailable).length;
-  const hiddenSuffix = hiddenNames.length ? ` · 已隐藏 ${hiddenNames.length} 个` : "";
-  const noteText = (missingStats > 0
-    ? `经只读代理读取；${missingStats} 个运行中容器性能暂不可用`
-    : "经只读代理读取全部容器；CPU 为整机占比，内存为已用减去缓存") + hiddenSuffix;
-
   return {
     ...base,
     visibleItems,
@@ -129,9 +119,6 @@ export function buildDockerView(docker, rawHidden, sort) {
     subText,
     sheetSubText: `${running ?? 0} / ${total ?? 0} 运行中 · ${subText}`,
     tileAria: `Docker 健康：${stateText}，${running ?? 0} / ${total ?? 0} 运行中，${subText}，点击查看容器列表`,
-    noteText,
-    missingStats,
-    hiddenSuffix,
     unhealthy, pending, stopped, rawPending, rawStopped,
   };
 }

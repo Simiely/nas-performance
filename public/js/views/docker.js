@@ -71,15 +71,21 @@ function patchDockerRows(listEl, visibleItems) {
   return true;
 }
 
+export function syncDockerSort(available) {
+  const group = $("dockerSort");
+  if (!group) return;
+  for (const input of group.querySelectorAll('input[name="dockerSort"]')) {
+    const checked = input.value === state.dockerSort;
+    if (input.checked !== checked) input.checked = checked;
+    input.disabled = !available;
+  }
+}
+
 export function renderDocker(docker, rawHidden) {
   const listEl = $("dockerList");
-  const sortEl = $("dockerSort");
   const view = buildDockerView(docker, rawHidden, state.dockerSort);
   renderHiddenDocker(view.hiddenNames);
-  if (sortEl) {
-    if (sortEl.value !== state.dockerSort) sortEl.value = state.dockerSort;
-    sortEl.disabled = !view.available;
-  }
+  syncDockerSort(view.available);
 
   if (!view.available) {
     state.revealedDocker = null;
@@ -90,7 +96,6 @@ export function renderDocker(docker, rawHidden) {
     setDockerStateAll(view.stateText, view.stateCls);
     setText($("dockerSub"), view.subText);
     setAttr($("dockerSub"), "title", (docker && docker.error) || "");
-    setText($("dockerNote"), view.noteText);
     const sig = JSON.stringify({ mode: "unavailable", error: (docker && docker.error) || "" });
     if (state.dockerListSignature !== sig) {
       state.dockerListSignature = sig;
@@ -108,7 +113,6 @@ export function renderDocker(docker, rawHidden) {
   const running = view.running ?? 0;
   setAttr($("dockerSub"), "title", `全部 Docker 容器 ${total} 个，运行中 ${running} 个`);
   setAttr($("dockerTile"), "aria-label", view.tileAria);
-  setText($("dockerNote"), view.noteText);
 
   if (view.emptyKind === "none") {
     state.revealedDocker = null;

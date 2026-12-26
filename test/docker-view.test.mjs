@@ -112,9 +112,9 @@ test("buildDockerView handles unavailable, empty, list, all-hidden and unhealthy
   // 副文案展示原始未运行/检测中数量（卡片底部“3 未运行 · 1 检测中”口径）
   assert.equal(hiddenStopped.subText, "1 未运行 · 1 检测中");
   assert.equal(hiddenStopped.sheetSubText, "3 / 4 运行中 · 1 未运行 · 1 检测中");
-  assert.match(hiddenStopped.noteText, /1 个运行中容器性能暂不可用/);
-  assert.match(hiddenStopped.noteText, /已隐藏 1 个/);
-  assert.equal(hiddenStopped.missingStats, 1);
+  // v1.8.4 起 Docker 弹窗不再展示底部说明文案，视图模型不再产出 noteText / hiddenSuffix
+  assert.equal(hiddenStopped.noteText, undefined);
+  assert.equal(hiddenStopped.hiddenSuffix, undefined);
 
   // 按 CPU 排序
   const sorted = buildDockerView(docker, ["old"], "cpu");

@@ -250,7 +250,7 @@ a { -webkit-tap-highlight-color: transparent; }
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.icon-btn:focus-visible, .tool-row:focus-visible, .more-tile:focus-visible, .notice-launcher:focus-visible, .row-hide-btn:focus-visible, .hidden-toggle:focus-visible, .unhide-btn:focus-visible, .hidden-all-btn:focus-visible, .notice-ignore:focus-visible, .notice-restore:focus-visible, .sort-select-wrap select:focus-visible { border-radius: 14px; }
+.icon-btn:focus-visible, .tool-row:focus-visible, .more-tile:focus-visible, .notice-launcher:focus-visible, .row-hide-btn:focus-visible, .hidden-toggle:focus-visible, .unhide-btn:focus-visible, .hidden-all-btn:focus-visible, .notice-ignore:focus-visible, .notice-restore:focus-visible, .sort-seg-item input:focus-visible { border-radius: 14px; }
 
 /* ---------- alert banner ---------- */
 .alert-bar {
@@ -715,60 +715,75 @@ button.tile {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 8px;
   flex: 0 0 auto;
   min-height: 44px;
   margin: 0;
   padding: 0 18px;
 }
-.sort-field {
+/* 排序分段控件（Apple HIG segmented control）：单选 radio 承载可访问性，轨道内高亮选中段 */
+.sort-seg {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
+  gap: 2px;
+  flex: 0 1 auto;
   min-width: 0;
-  color: var(--tertiary);
-  font-size: 12px;
-  white-space: nowrap;
+  max-width: 100%;
+  padding: 2px;
+  border-radius: 13px;
+  background: rgba(118, 118, 128, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.04);
 }
-.sort-select-wrap {
+.sort-seg-item {
   position: relative;
   display: inline-flex;
-  align-items: center;
-}
-.sort-select-wrap select {
-  -webkit-appearance: none;
-  appearance: none;
-  min-height: 44px;
-  padding: 0 28px 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
-  background: rgba(118, 118, 128, 0.2);
-  color: var(--label);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
+  flex: 0 0 auto;
+  min-width: 0;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.sort-select-wrap::after {
-  content: "";
+.sort-seg-item input {
+  -webkit-appearance: none;
+  appearance: none;
   position: absolute;
-  right: 12px;
-  top: 50%;
-  width: 5px;
-  height: 5px;
-  border-right: 1.5px solid rgba(235, 235, 245, 0.5);
-  border-bottom: 1.5px solid rgba(235, 235, 245, 0.5);
-  transform: translateY(-70%) rotate(45deg);
-  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  opacity: 0;
+  cursor: pointer;
 }
-.sort-select-wrap select:disabled { opacity: 0.45; cursor: default; }
+.sort-seg-item span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 11px;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.sort-seg-item input:checked + span {
+  background: rgba(118, 118, 128, 0.36);
+  color: var(--label);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.sort-seg-item input:disabled { cursor: default; }
+.sort-seg-item input:disabled + span { opacity: 0.45; }
 .hidden-toggle {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+  margin-left: auto;
   min-height: 44px;
   padding: 0 10px;
   border: 0;
@@ -1030,15 +1045,6 @@ a.tool-row:active { opacity: 0.6; transform: scale(0.995); }
   border-right: 1.6px solid rgba(235, 235, 245, 0.28);
   transform: rotate(45deg);
   margin-left: 1px;
-}
-
-.panel-note {
-  margin-top: 8px;
-  padding-top: 9px;
-  border-top: 1px solid rgba(255, 255, 255, 0.055);
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: var(--tertiary);
 }
 
 /* ---------- trend chart (inside modal sheet) ---------- */
@@ -1455,7 +1461,6 @@ body.sheet-open { overflow: hidden; }
   -webkit-overflow-scrolling: touch;
   padding: 0 18px 6px;
 }
-.docker-sheet-body .panel-note { margin-bottom: 6px; }
 
 /* ---------- more info tile (same size as status cards) + modal ---------- */
 .status-grid .more-tile {
@@ -1708,7 +1713,6 @@ body.sheet-open { overflow: hidden; }
   .tool-name { font-size: 15px; }
   .tool-id { font-size: 12px; }
   .tool-status { font-size: 12px; }
-  .panel-note { margin-top: 6px; padding-top: 8px; font-size: 11.5px; }
 
   .chart-wrap { height: 190px; min-height: 190px; margin-top: 6px; }
   .chart-foot { margin-top: 5px; font-size: 11px; gap: 6px; }
@@ -1791,6 +1795,11 @@ body.sheet-open { overflow: hidden; }
   .more-count-value { font-size: 30px; }
   .more-sheet-body { padding: 2px 13px 13px; }
   .subcard { padding: 11px 12px; }
+  /* 窄屏排序分段控件占满一行，已隐藏按钮换到下一行右对齐，四段等宽且均 ≥44px */
+  .sort-seg { flex: 1 1 100%; }
+  .sort-seg-item { flex: 1 1 0; }
+  .sort-seg-item span { padding: 0 6px; font-size: 11.5px; }
+  .hidden-toggle { padding: 0 8px; }
 }
 
 @media (max-width: 340px) {

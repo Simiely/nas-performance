@@ -2,12 +2,14 @@ import { $ } from "../dom.js";
 import { state, DOCKER_SORTS, DEFAULT_DOCKER_SORT, saveDockerSort } from "../store.js";
 import { postJson, DOCKER_HIDE_API, DOCKER_UNHIDE_API } from "../api.js";
 import { showAlert } from "../ui.js";
-import { renderDocker } from "./docker.js";
+import { renderDocker, syncDockerSort } from "./docker.js";
 
   export function initDockerActions() {
-    $("dockerSort").value = state.dockerSort;
+    syncDockerSort(true);
     $("dockerSort").addEventListener("change", (ev) => {
-      state.dockerSort = DOCKER_SORTS.includes(ev.target.value) ? ev.target.value : DEFAULT_DOCKER_SORT;
+      const target = ev.target;
+      if (!target || target.name !== "dockerSort") return;
+      state.dockerSort = DOCKER_SORTS.includes(target.value) ? target.value : DEFAULT_DOCKER_SORT;
       saveDockerSort(state.dockerSort);
       if (state.lastData) {
         renderDocker(state.lastData.docker || {}, state.lastData.hiddenContainers || []);

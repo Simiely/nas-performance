@@ -229,23 +229,17 @@
         </div>
       </header>
       <div class="docker-toolbar">
-        <label class="sort-field" for="dockerSort">
-          <span class="sort-label">排序</span>
-          <span class="sort-select-wrap">
-            <select id="dockerSort" aria-label="Docker 容器排序">
-              <option value="default">异常优先</option>
-              <option value="cpu">CPU 占用</option>
-              <option value="mem">内存占用</option>
-              <option value="name">名称</option>
-            </select>
-          </span>
-        </label>
+        <div class="sort-seg" id="dockerSort" role="radiogroup" aria-label="Docker 容器排序">
+          <label class="sort-seg-item"><input type="radio" name="dockerSort" value="default" checked><span>异常优先</span></label>
+          <label class="sort-seg-item"><input type="radio" name="dockerSort" value="cpu"><span>CPU</span></label>
+          <label class="sort-seg-item"><input type="radio" name="dockerSort" value="mem"><span>内存</span></label>
+          <label class="sort-seg-item"><input type="radio" name="dockerSort" value="name"><span>名称</span></label>
+        </div>
         <button class="hidden-toggle" id="hiddenToggle" type="button" hidden aria-expanded="false" aria-controls="hiddenDockerList">已隐藏 <b id="hiddenCount">0</b></button>
       </div>
       <div class="docker-sheet-body">
         <div class="hidden-docker-list" id="hiddenDockerList" hidden></div>
         <div id="dockerList" class="tool-list"><div class="empty">等待数据</div></div>
-        <div class="panel-note" id="dockerNote">通过只读 Docker 代理读取全部容器状态与资源占用</div>
       </div>
     </section>
   </div>

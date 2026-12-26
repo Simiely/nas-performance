@@ -227,3 +227,11 @@ nas-performance/
 - 根因：≤720px 的 `.topbar` 保留了 `margin: 0 0 8px` 与 `padding-top: env(safe-area-inset-top)`，且未区分 standalone 与普通浏览器/应用内 WebView。
 - 解决：≤720px `.topbar` 改为 `height:44px; margin:0; padding-top:0`，`.shell` 默认底部 24px；新增 `@media (max-width:720px) and (display-mode: standalone)` 才叠加顶部/底部安全区。导航栏仍保持 44px 与 ≥44×44px 触控目标，390px 下首排磁贴 y 从 52 变为 44。
 - 预防：安全区只用于页面真正铺满屏幕的 standalone 场景；改移动端顶部布局需回归 320/360/390 的导航栏高度、首排磁贴位置与卡片等高关系（Playwright 断言 `cpu.y === topbar.h`）。
+
+### 问题：Docker 弹层底部灰色说明多余、原生 select 排序不贴合 Apple HIG 暗色页面
+
+**TL;DR**：删掉 `#dockerNote` / `.panel-note` 与 `docker-view.js` 的 `noteText` / `hiddenSuffix` / `missingStats`，排序由 `<select>` 改为 `.sort-seg` 分段控件（4 个隐藏 radio + 可见 span，异常优先 / CPU / 内存 / 名称），口径说明只在展开「已隐藏 N」时出现。
+
+- 问题：Docker 弹窗最下方总挂着一行灰字（经只读代理读取全部容器…已隐藏 N 个），在列表短时占用弹窗高度且与页面风格割裂；原生 `<select>` 排序控件在暗色圆角弹层里是系统样式，移动端触控尺寸与视觉都不统一。
+- 解决：`public/index.html` 删除 `#dockerNote`，`.sort-field` 整块替换为 `<div class="sort-seg" id="dockerSort" role="radiogroup" aria-label="Docker 容器排序">` + 4 个 `<label class="sort-seg-item"><input type="radio" name="dockerSort" …><span>…</span></label>`；`public/js/views/docker.js` 新增导出 `syncDockerSort(available)`（同步 checked/disabled），`docker-actions.js` 监听 `change` 读 `ev.target.name === "dockerSort"`；`public/style.css` 新增 `.sort-seg*`（44px 高、选中段 `rgba(118,118,128,.36)` 高亮、禁用 0.45 透明度、`:focus-visible` 沿用到 radio），`≤380px` 时 `.sort-seg{flex:1 1 100%}` + `.sort-seg-item{flex:1 1 0}` 让四段等宽占满一行、`#hiddenToggle` 换行右对齐，保证任何宽度每段都 ≥44px。
+- 踩坑：分段控件按内容宽自适应时，320–360px 下「内存」「名称」只有 38–41px 宽、且 `padding:0 8px` 会让触控宽度跌破 44px；必须让段在窄屏用 `flex:1 1 0` 等分整行，而不是继续缩 padding/字号。
