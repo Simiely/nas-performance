@@ -1,5 +1,45 @@
 # nas-performance
 
+## 平台内使用说明（先看这里）
+
+| 项 | 值 |
+|---|---|
+| 工具 id | `nas-performance` |
+| 访问地址 | `http://192.168.2.1:2626/tool/nas-performance/` |
+| 健康检查 | `/health` |
+| 平台端口 | **8100**（由 tools-center 统一分配，改端口前查 `tools-center/docs/ports.md`） |
+
+### 页面怎么用
+
+- 打开页面看四个核心磁贴：运行时间、CPU 使用率、内存使用率、Docker 健康度；点击 CPU/内存磁贴看最近趋势，点击 Docker 磁贴看容器列表。
+- Docker 弹窗支持按「异常优先 / CPU / 内存 / 名称」排序；长按容器行（桌面端悬停/键盘聚焦）显示隐藏按钮，隐藏后不参与异常高亮与提醒，可随时恢复。
+- 顶部「值得注意」按钮/铃铛显示提醒数量，点开可单条忽略或一键恢复；状态区展示 WAN 网络使用、外挂硬盘逐盘容量、温度与「已部署工具」入口。
+- 页面未打开、已关闭或后台时不请求指标；打开后约每 2 秒轮询；容量只在打开页面时读取一次。
+
+### 给 AI / 外部接入的只读数据源
+
+`manifest.json` 已声明两个 `ai.read` 只读数据源（Tools Center `list_tools` 会返回 `dataSources`）：
+
+| dataSource id | 路径 | 格式 | 内容 |
+|---|---|---|---|
+| `metrics` | `/api/metrics` | json | 系统实时指标 |
+| `storage` | `/api/storage` | json | 外挂硬盘容量与挂载健康 |
+
+读取方式：
+
+- MCP / REST 工具：`read_tool_data { tool: "nas-performance", source: "metrics" }` 或 `source: "storage"`。
+- MCP 资源：`tc://tools/nas-performance/data/metrics`、`tc://tools/nas-performance/data/storage`。
+- 直接 GET（内网）：`http://192.168.2.1:2626/tool/nas-performance/api/metrics`、`.../api/storage`。
+
+字段速查：
+
+- `metrics` 顶层：`ok/ts/generatedAt/system/cpu/memory/storage/network/thermal/smart/tools/docker/notices/ignoredNoticeCount/hiddenContainers/notes`。常用：`cpu.usagePct/perCorePct/load1/load5/load15/cores`；`memory.totalBytes/usedBytes/availableBytes/usagePct/swap*/cgroup`；`system.runtime/platform/arch/node/cpuModel/cores/uptimeSec/tcVersion`；`network.scope/available/interface/rxBytesPerSec/txBytesPerSec/rxTotalBytes/txTotalBytes/note`；`docker.available/total/running/healthy/unhealthy/pending/stopped/items`；`tools.available/total/running/online/healthy/items`；`thermal.available/sensors/maxCelsius`；`smart.available/reason/disks`。
+- `storage` 顶层：`ok/ts/storage[]`，每项：`key/label/path/ok/totalBytes/usedBytes/freeBytes/usagePct`。
+
+数据边界：CPU/内存是容器可见的整机 `/proc` 口径（不是单工具限额）；外挂盘只展示宿主机 `/mnt/usb*` 挂载与容量，SMART 物理健康需宿主权限；Docker 计数按全部容器统计，隐藏只影响页面展示与提醒；所有接口只读（页面忽略/隐藏偏好除外），不暴露命令执行、管理密码、Docker socket 或 AI 令牌。平台 `read_tool_file` 可直接读取本文档：`id: "nas-performance", path: "README.md"`。
+
+---
+
 Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite 风格设计、手机优先、Node 零第三方依赖。核心信息优先呈现 **运行时间、CPU、内存、Docker 健康度**，并常驻 **WAN 网络使用、温度、宿主机外挂硬盘占用**；**CPU/内存趋势与可排序/隐藏的 Docker 容器列表收进点击磁贴打开的弹层**；**「值得注意」以页面顶部按钮 + 数量徽标呈现，点击弹层查看详情**；**「已部署工具」以与状态卡同尺寸的单格卡片呈现，点击打开弹窗查看 Tools Center 已部署的工具入口**。
 
 ## 平台版（tools-center）
@@ -9,7 +49,7 @@ Tools Center 托管的 NAS 性能监控仪表盘：按 Apple HIG 暗色 Graphite
 | 工具 id | `nas-performance` |
 | 平台端口 | **8100** |
 | 健康检查 | `/health` |
-| 访问地址 | `http://<平台地址>:2626/tool/nas-performance/` |
+| 访问地址 | `http://192.168.2.1:2626/tool/nas-performance/` |
 | 声明文件 | `manifest.json`（V2，`runtime: node` + `entry: server.mjs`；`ai.read` 声明 `metrics` / `storage` 只读数据源） |
 
 > ⚠️ **端口由 [tools-center](https://github.com/Simiely/tools-center) 统一分配**，
@@ -89,9 +129,9 @@ node server.mjs 8100
 部署后验证：
 
 ```bash
-curl http://<平台地址>:2626/tool/nas-performance/health
-curl http://<平台地址>:2626/tool/nas-performance/api/metrics
-curl http://<平台地址>:2626/tool/nas-performance/api/storage
+curl http://192.168.2.1:2626/tool/nas-performance/health
+curl http://192.168.2.1:2626/tool/nas-performance/api/metrics
+curl http://192.168.2.1:2626/tool/nas-performance/api/storage
 ```
 
 ## 接口
