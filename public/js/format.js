@@ -21,11 +21,12 @@ import { THRESHOLDS } from "../shared/contract.mjs";
   }
   export function fmtUptimeParts(sec) {
     const s = num(sec);
-    if (s === null) return { days: "--", unit: "", hours: "" };
+    if (s === null) return { days: "--", unit: "", hours: "", minutes: "" };
     const total = Math.max(0, Math.floor(s));
     const days = Math.floor(total / 86400);
     const hours = Math.floor((total % 86400) / 3600);
-    return { days: String(days), unit: "天", hours: `${hours}小时` };
+    const minutes = Math.floor((total % 3600) / 60);
+    return { days: String(days), unit: "天", hours: `${hours}小时`, minutes: `${minutes}分` };
   }
   export function fmtTime(ts) {
     const d = new Date(ts || Date.now());

@@ -66,5 +66,7 @@ test("health-policy: 提醒阈值、严重级别排序与隐藏容器过滤", ()
   assert.deepEqual(below, []);
   assert.equal(formatBytesShort(1024), "1.00 KB");
   assert.equal(fmtBytes(1024), "1.00 KB");
-  assert.deepEqual(fmtUptimeParts(90061), { days: "1", unit: "天", hours: "1小时" });
+  assert.deepEqual(fmtUptimeParts(90061), { days: "1", unit: "天", hours: "1小时", minutes: "1分" });
+  assert.deepEqual(fmtUptimeParts(86399), { days: "0", unit: "天", hours: "23小时", minutes: "59分" });
+  assert.deepEqual(fmtUptimeParts(null), { days: "--", unit: "", hours: "", minutes: "" });
 });
