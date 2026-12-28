@@ -36,17 +36,19 @@ import { setState } from "../ui.js";
   }
 
   export function renderUptime(sys) {
-    // 03 Uptime（天 + 小时 + 分钟；天数大号呈现，超长天数自动收紧字号避免撑开卡片）
+    // 03 Uptime（天 + 小时 + 分钟；天与小时数字均以大号呈现，分钟为小号辅助；超长天数自动收紧字号避免撑开卡片）
     const upSec = num(sys.uptimeSec);
     const up = fmtUptimeParts(upSec);
-    const rest = `${up.hours}${up.minutes}`;
+    const hoursNum = up.hours.replace("小时", "");
     const daysLen = String(up.days).length;
     const valueClass = $("uptimeRest").parentElement.classList;
     $("uptimeMain").textContent = up.days;
     $("uptimeUnit").textContent = up.unit;
-    $("uptimeRest").textContent = rest;
+    $("uptimeHours").textContent = upSec === null ? "" : hoursNum;
+    $("uptimeHoursUnit").textContent = upSec === null ? "" : "小时";
+    $("uptimeRest").textContent = up.minutes;
     valueClass.toggle("is-long", daysLen >= 3);
     valueClass.toggle("is-xl", daysLen >= 4);
     $("uptimeSub").textContent = upSec === null ? "等待采样" : "系统已连续运行";
-    $("uptimeSub").title = upSec === null ? "" : `${up.days} 天 ${rest}（/proc/uptime）`;
+    $("uptimeSub").title = upSec === null ? "" : `${up.days} 天 ${up.hours}${up.minutes}（/proc/uptime）`;
   }

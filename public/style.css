@@ -441,8 +441,10 @@ button.tile {
   letter-spacing: 0;
   color: var(--secondary);
 }
-.uptime-value { font-size: 42px; letter-spacing: -0.045em; gap: 1px; }
+.uptime-value { font-size: 42px; letter-spacing: -0.045em; gap: 0; }
 .uptime-value small { margin-left: 1px; font-size: 16px; }
+.uptime-value .uptime-hours { margin-left: 5px; }
+.uptime-value .uptime-hours-unit { margin-left: 1px; }
 .uptime-value em {
   margin-left: 4px;
   font-style: normal;
@@ -454,9 +456,11 @@ button.tile {
 }
 .uptime-value.is-long { font-size: 34px; letter-spacing: -0.04em; }
 .uptime-value.is-long small { font-size: 14px; }
-.uptime-value.is-long em { margin-left: 2px; font-size: 12px; }
+.uptime-value.is-long .uptime-hours { margin-left: 4px; }
+.uptime-value.is-long em { margin-left: 3px; font-size: 12px; }
 .uptime-value.is-xl { font-size: 24px; letter-spacing: -0.03em; }
 .uptime-value.is-xl small { font-size: 12px; }
+.uptime-value.is-xl .uptime-hours { margin-left: 3px; }
 .uptime-value.is-xl em { margin-left: 2px; font-size: 11px; }
 .docker-tile .tile-value small { font-size: 16px; }
 
@@ -1588,6 +1592,22 @@ body.sheet-open { overflow: hidden; }
   .temp-panel .sensor:nth-child(n+3) { display: none; }
 }
 
+@media (min-width: 721px) and (max-width: 960px) {
+  /* 4 列网格下的窄磁贴：运行时间仍保持天与小时大号，同时避免横向溢出 */
+  .uptime-value { font-size: clamp(25px, 3.7vw, 31px); gap: 0; }
+  .uptime-value small { font-size: 12.5px; }
+  .uptime-value .uptime-hours { margin-left: 3px; }
+  .uptime-value em { font-size: 11.5px; margin-left: 3px; }
+  .uptime-value.is-long { font-size: clamp(21px, 3.1vw, 26px); }
+  .uptime-value.is-long small { font-size: 11px; }
+  .uptime-value.is-long .uptime-hours { margin-left: 2px; }
+  .uptime-value.is-long em { font-size: 11px; margin-left: 2px; }
+  .uptime-value.is-xl { font-size: clamp(17px, 2.6vw, 22px); }
+  .uptime-value.is-xl small { font-size: 11px; }
+  .uptime-value.is-xl .uptime-hours { margin-left: 2px; }
+  .uptime-value.is-xl em { font-size: 11px; margin-left: 2px; }
+}
+
 @media (max-width: 720px) {
   /* 普通浏览器 / 应用内 WebView 的系统栏由宿主处理，不再叠加安全区空白 */
   .shell {
@@ -1629,15 +1649,18 @@ body.sheet-open { overflow: hidden; }
   .state::before { width: 4.5px; height: 4.5px; }
   .tile-value { font-size: 40px; }
   .tile-value small { font-size: 15px; }
-  .uptime-value { font-size: clamp(30px, 10.2vw, 42px); gap: 1px; }
-  .uptime-value small { font-size: 14px; }
-  .uptime-value em { font-size: 12.5px; margin-left: 3px; }
-  .uptime-value.is-long { font-size: clamp(27px, 8.8vw, 34px); }
-  .uptime-value.is-long small { font-size: 12px; }
+  .uptime-value { font-size: clamp(25px, 8vw, 34px); gap: 0; }
+  .uptime-value small { font-size: 13px; }
+  .uptime-value .uptime-hours { margin-left: 3px; }
+  .uptime-value em { font-size: 12px; margin-left: 3px; }
+  .uptime-value.is-long { font-size: clamp(21px, 7vw, 29px); }
+  .uptime-value.is-long small { font-size: 11.5px; }
+  .uptime-value.is-long .uptime-hours { margin-left: 2px; }
   .uptime-value.is-long em { margin-left: 2px; font-size: 11px; }
-  .uptime-value.is-xl { font-size: 20px; }
+  .uptime-value.is-xl { font-size: clamp(17px, 5.6vw, 22px); }
   .uptime-value.is-xl small { font-size: 11px; }
-  .uptime-value.is-xl em { margin-left: 2px; font-size: 10.5px; }
+  .uptime-value.is-xl .uptime-hours { margin-left: 2px; }
+  .uptime-value.is-xl em { margin-left: 2px; font-size: 11px; }
   .docker-tile .tile-value small { font-size: 16px; }
   .tile-sub { padding-top: 8px; font-size: 11.5px; }
   .bar { margin-top: 7px; }
@@ -1770,14 +1793,16 @@ body.sheet-open { overflow: hidden; }
   .state { padding: 3px 6px; font-size: 11px; gap: 3px; }
   .tile-value { font-size: 38px; }
   .tile-value small { font-size: 14px; }
-  .uptime-value small { font-size: 13px; }
-  .uptime-value em { font-size: 12px; margin-left: 2px; }
-  .uptime-value.is-long { font-size: clamp(25px, 8vw, 30px); }
-  .uptime-value.is-long small { font-size: 11.5px; }
+  .uptime-value { font-size: clamp(24px, 8vw, 34px); gap: 0; }
+  .uptime-value small { font-size: 12px; }
+  .uptime-value em { font-size: 11.5px; margin-left: 2px; }
+  .uptime-value .uptime-hours { margin-left: 2px; }
+  .uptime-value.is-long { font-size: clamp(20px, 6.8vw, 26px); }
+  .uptime-value.is-long small { font-size: 11px; }
   .uptime-value.is-long em { font-size: 11px; }
-  .uptime-value.is-xl { font-size: 17px; }
+  .uptime-value.is-xl { font-size: clamp(16.5px, 5.4vw, 20px); }
   .uptime-value.is-xl small { font-size: 11px; }
-  .uptime-value.is-xl em { margin-left: 2px; font-size: 10.5px; }
+  .uptime-value.is-xl em { margin-left: 2px; font-size: 11px; }
   .docker-tile .tile-value small { font-size: 15px; }
   .tile-sub { font-size: 11px; }
 
@@ -1828,15 +1853,16 @@ body.sheet-open { overflow: hidden; }
   .top-actions { gap: 4px; }
   .state::before { display: none; }
   .state { padding: 3px 6px; }
-  .uptime-value { font-size: clamp(29px, 10.2vw, 34px); gap: 1px; }
-  .uptime-value small { font-size: 12px; }
-  .uptime-value em { font-size: 11.5px; margin-left: 2px; }
-  .uptime-value.is-long { font-size: clamp(23px, 7.8vw, 27px); }
+  .uptime-value { font-size: clamp(24px, 7.8vw, 30px); gap: 0; }
+  .uptime-value small { font-size: 11.5px; }
+  .uptime-value em { font-size: 11px; margin-left: 2px; }
+  .uptime-value .uptime-hours { margin-left: 2px; }
+  .uptime-value.is-long { font-size: clamp(19px, 6.5vw, 23px); }
   .uptime-value.is-long small { font-size: 11px; }
   .uptime-value.is-long em { font-size: 11px; }
-  .uptime-value.is-xl { font-size: 16px; }
-  .uptime-value.is-xl small { font-size: 10.5px; }
-  .uptime-value.is-xl em { font-size: 10px; }
+  .uptime-value.is-xl { font-size: clamp(16px, 5.2vw, 18px); }
+  .uptime-value.is-xl small { font-size: 11px; }
+  .uptime-value.is-xl em { margin-left: 2px; font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
