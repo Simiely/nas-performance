@@ -1,3 +1,11 @@
+## v1.8.8 — 2026-12-28
+
+### 桌面端已部署工具整行展开卡片，服务在前、静态在后
+
+- **桌面端整行展开**：`>960px` 隐藏 `.status-grid` 内的 `#moreTile`，在状态区下方新增整行一张 `#toolsExpanded` 卡片，标题旁显示「在线 N / M」，卡片内分组列出全部 Tools Center 工具入口（服务在前、静态在后，外部链接/未知类型归「其他」最后），工具行保持可点击直达链接、状态胶囊与 44px+ 触控高度；≤960px 保留原单格 `#moreTile` + 居中 `#moreSheet` 弹窗。
+- **排序与计数统一**：`views/more-view.js` 新增 `isServiceTool()` / `isStaticTool()` / `groupTools()`，`groupTools` 返回 `services → statics → others`；`classifyTools()` 复用同一分组口径；摘要文案改为「服务 N · 静态 M」，移动端单格卡片同样按服务在前、静态在后显示，弹窗内工具列表按服务→静态→其他排序。
+- **样式与测试**：桌面卡片分组网格 `repeat(auto-fill, minmax(240px, 1fr))`、工具行圆角浅底与悬停高亮；`test/more-view.test.mjs` 新增分组排序/异常输入测试并更新摘要断言成 19 项测试；`npm run check` 50 files OK、`npm test` 19/19 通过；Playwright 验证 320/360/390/768/960 保持单格+弹窗、961/1024/1440 显示整行卡片且无横向溢出/裁剪。
+
 ## v1.8.7 — 2026-12-28
 
 ### 运行时间的天与小时数字统一大号显示

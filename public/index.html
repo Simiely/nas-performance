@@ -145,19 +145,30 @@
           </div>
         </article>
 
-        <!-- 已部署工具：与状态卡片同尺寸的单格卡片，点击打开居中弹窗查看 Tools Center 已部署的工具 -->
+        <!-- 已部署工具（≤960px）：与状态卡片同尺寸的单格卡片，点击打开居中弹窗查看 Tools Center 已部署的工具 -->
         <button class="card tile tile-action more-tile" id="moreTile" type="button" aria-haspopup="dialog" aria-controls="moreSheet" aria-expanded="false">
           <span class="tile-head">
             <span class="tile-label">已部署工具</span>
             <span class="chevron more-tile-arrow" aria-hidden="true"></span>
           </span>
           <span class="more-tile-summary" id="moreSummary" title="已部署工具">
-            <span class="more-count"><span class="more-count-label">静态</span><b class="more-count-value" id="moreStaticCount">--</b></span>
             <span class="more-count"><span class="more-count-label">服务</span><b class="more-count-value" id="moreServiceCount">--</b></span>
+            <span class="more-count"><span class="more-count-label">静态</span><b class="more-count-value" id="moreStaticCount">--</b></span>
           </span>
           <span class="tile-sub more-tile-hint">点击查看</span>
         </button>
       </section>
+
+      <!-- 已部署工具（桌面端 >960px）：所有工具在下方整行一张卡片内展开，服务在前、静态在后 -->
+      <article class="card tools-expanded" id="toolsExpanded" aria-label="已部署工具">
+        <header class="panel-head tools-expanded-head">
+          <div class="tools-expanded-title">
+            <h2 class="panel-title">已部署工具</h2>
+            <span class="sub" id="toolsExpandedSub">等待数据</span>
+          </div>
+        </header>
+        <div id="toolsExpandedList" class="tools-expanded-list"><div class="empty">等待数据</div></div>
+      </article>
 
     </main>
   </div>
