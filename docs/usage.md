@@ -10,7 +10,7 @@ topics: [governance]
 defines: usage-guide
 source_type: doc
 source: tools/repo-kit/check_repo.py
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 related: []
 ---
 # 使用说明
@@ -34,8 +34,9 @@ pwsh tools/update-repo-kit.ps1 -Check
 应用自身检查（与 CI 一致）：
 
 ```bash
-npm run check
-npm test
+cargo test --locked --all-targets   # Rust 领域单测 + 黑盒集成测试（Linux 含 Unix socket 用例）
+npm run check                       # 前端静态脚本语法检查
+npm test                            # 前端纯函数视图单测
 ```
 
 ## 新建一页

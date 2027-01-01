@@ -9,8 +9,8 @@ owner: "@simiely"
 tier: normal
 topics: [development, deployment]
 source_type: doc
-source: server.mjs
-last_reviewed: 2026-12-26
+source: src/main.rs
+last_reviewed: 2027-01-01
 related: []
 ---
 # nas-performance · 架构与路由规划
@@ -20,11 +20,11 @@ related: []
 部署在 Tools Center 里的 `app` 型工具，公开只读展示 NAS 与 Tools Center 的实时运行状态：
 
 - 工具 ID：`nas-performance`
-- 入口：`server.mjs`
+- 入口：`bin/nas-performance`（Rust 原生单体二进制；`manifest.json` 声明 `runtime: rust`、`entry: bin/nas-performance`）
 - 健康检查：`/health`
 - 访问地址：`http://<NAS_IP>:2626/tool/nas-performance/`
 - 平台端口：`8100`（由 Tools Center 分配并登记于 `tools-center/docs/ports.md`，`manifest.json` 声明）
-- 外部依赖：零（只用 Node 标准库 + 前端原生 Canvas/CSS）
+- 外部依赖：运行期零（仅 Rust 依赖 `serde_json` + `libc`，静态 musl 二进制；前端原生 Canvas/CSS）
 
 ## 2. 总体架构
 
@@ -34,20 +34,21 @@ related: []
         ▼
 Tools Center 反向代理（剥离 /tool/nas-performance 前缀）
         ▼
-nas-performance app（127.0.0.1:8100）
-  ├─ server.mjs  —— 组合根：仅装配 HTTP handler 并监听 127.0.0.1
-  ├─ src/http/   —— 显式路由表 + 静态白名单（/js/*.js、/public/shared/contract.mjs）
-  ├─ src/application/ —— metrics-service（500ms 缓存合并）/ preferences-service（统一失效）
-  ├─ src/domain/ —— health-policy / preferences / storage（纯领域，无 IO）
-  ├─ src/adapters/ —— procfs / thermal / host-sidecar / tools-center / docker-proxy / preferences-store
-  ├─ public/shared/contract.mjs —— 前后端共享阈值 / 严重级别 / 校验上限与正则
+nas-performance app（127.0.0.1:8100，Rust 单体二进制 bin/nas-performance）
+  ├─ src/main.rs    —— 入口：<port> 启动主服务；net-exporter 子命令启动 host sidecar
+  ├─ src/server.rs  —— 显式路由表 + 静态白名单（/js/*.js、/shared/*.mjs，ETag/304/内存缓存）
+  ├─ src/app.rs     —— 用例编排：指标 500ms 代际缓存 / 存储 TTL 单飞 / Docker 3s 缓存 / 偏好写入统一失效
+  ├─ src/notices.rs / src/preferences.rs / src/storage.rs —— 纯领域策略与校验（阈值、提醒、归一化）
+  ├─ src/procfs.rs / src/thermal.rs / src/host_sidecar.rs / src/tools_center.rs / src/docker.rs —— 采集与外部 IO
+  ├─ src/http_core.rs / src/http_client.rs / src/exporter.rs —— HTTP 解析/客户端与 host sidecar
+  ├─ public/shared/contract.mjs —— 前端唯一真源（Rust 侧对应常量逐项镜像）
   ├─ /proc/stat             → CPU 使用率 / 每核使用率
   ├─ /proc/cpuinfo          → CPU 型号 / 核心数
   ├─ /proc/meminfo          → 内存 / Swap
   ├─ /sys/fs/cgroup/...     → 容器内存限制（可选）
   ├─ /proc/uptime           → 运行时长
   ├─ /app/data/host-net.sock → host 网络 sidecar：/net 路由器 WAN 口收发计数；/disks 宿主机外挂盘挂载状态与容量
-  ├─ fs.statfsSync()        → sidecar 内对 /host/mnt/usb* 外挂盘做容量采样（主容器不直接读外挂盘）
+  ├─ libc::statfs()         → sidecar 内对 /host/mnt/usb* 外挂盘做容量采样（主容器不直接读外挂盘）
   ├─ /sys/class/thermal、hwmon → 温度与传感器（当前 NAS 容器可读）
   ├─ smartctl / 磁盘设备     → SMART（容器内不可用，明确显示「需宿主权限」）
   ├─ 127.0.0.1:8080/api/tools → Tools Center 工具运行状态
@@ -60,23 +61,22 @@ DATA_DIR/{ignored-notices,hidden-containers}.json → 提醒忽略 / 容器隐�
 
 ```
 public/index.html + public/js/*（浏览器 ESM）
-        │ 相对路径加载 /js/*.js 与 /public/shared/contract.mjs
+        │ 相对路径加载 /js/*.js 与 /shared/contract.mjs
         ▼
-src/http（handler / http-utils / static）
+src/server.rs（路由 / 静态白名单 / 请求边界）
         ▼
-src/application（metrics-service / preferences-service）
+src/app.rs（指标缓存单飞 / 存储缓存单飞 / Docker 缓存 / 偏好写入）
         ▼
-src/domain（health-policy / preferences / storage）  ← public/shared/contract.mjs
+src/notices.rs · src/preferences.rs · src/storage.rs（纯领域）  ← public/shared/contract.mjs（前端真源，常量镜像）
         ▲
-src/adapters（procfs / thermal / host-sidecar / tools-center / docker-proxy / preferences-store）
+src/procfs.rs · src/thermal.rs · src/host_sidecar.rs · src/tools_center.rs · src/docker.rs · src/http_client.rs · src/exporter.rs
 ```
 
-- 依赖方向固定为 `http → application → domain`；`domain` 不读文件、不发网络请求；所有 IO 收敛在 `src/adapters/`。
-- `server.mjs` 只保留组合根（装配 `createRequestHandler()` 与监听端口），改路由只改 `src/http/handler.mjs`，改用例只改 `src/application/*`，改字段采集只改对应 adapter。
-- `public/shared/contract.mjs` 是阈值与校验的唯一真源：`THRESHOLDS` 区分状态胶囊阈值（CPU/内存 75/90，温度 70/85）与提醒阈值（CPU/内存/存储 90/95、温度 70/85；`SEVERITY_ORDER`）、`LIMITS`（忽略/隐藏最多 200、请求体 4096 字节）、`NOTICE_ID_RE` 与 `CONTAINER_NAME_RE`。服务端 `health-policy` / `preferences` / `http-utils` 与浏览器 `format` / `notices` / `disks` 共同引用，禁止在各层重复字面量。
-- 4 个写接口（`/api/notices/ignore|restore`、`/api/docker/hide|unhide`）统一由 `src/application/preferences-service.mjs` 校验并写入，成功后调用 `invalidateMetricsCache()` 失效 500ms 指标缓存；HTTP 层不直接触碰缓存或 JSON 文件。指标缓存带 `generation` 防御性代际令牌（失效时递增并清空，同代复用 in-flight promise，完成时仅代际未变才写入）；进入采集时一次性读取 `os.cpus()` 与 `os.loadavg()` 快照供 CPU/system 复用。
-- `src/http/static.mjs` 对白名单静态文件做进程内缓存（按绝对路径，`mtimeMs + size` 失效），响应带 SHA-256 强 ETag、`Last-Modified`、`Cache-Control: no-cache`、`Content-Length`；`If-None-Match`（含 `W/` 与 `*`）命中返回 304，支持 HEAD；目录穿越与未知路径继续拒绝。
-- `src/adapters/host-sidecar.mjs` 的 `readStorage()` 对 `/disks` 采集做 `STORAGE_CACHE_MS`（默认 5000ms，`0` 禁用）短 TTL 单飞缓存，`/api/storage` 与 `/api/metrics` 共享同一 in-flight/结果；采集器整体不可用（`key:"host"` 失败项）不缓存以便恢复后立即生效，部分盘失败仍缓存短 TTL。
+- Rust 为单进程单体：`src/main.rs` 只做入口与模式分发，`src/server.rs` 负责路由与静态资源，`src/app.rs` 负责用例编排与缓存单飞，纯领域在 `src/notices.rs` / `src/preferences.rs` / `src/storage.rs`，所有 IO 在 `src/procfs.rs` / `src/thermal.rs` / `src/host_sidecar.rs` / `src/tools_center.rs` / `src/docker.rs` / `src/http_client.rs` / `src/exporter.rs`。每连接一线程，无异步运行时、无后台定时采样。
+- `public/shared/contract.mjs` 仍是前端唯一真源：`THRESHOLDS` 区分状态胶囊阈值（CPU/内存 75/90，温度 70/85）与提醒阈值（CPU/内存/存储 90/95、温度 70/85；`SEVERITY_ORDER`）、`LIMITS`（忽略/隐藏最多 200、请求体 4096 字节）、`NOTICE_ID_RE` 与 `CONTAINER_NAME_RE`。Rust 侧 `src/notices.rs`、`src/preferences.rs`、`src/http_core.rs` 逐项镜像同一组常量/校验规则，修改时两侧必须同步。
+- 4 个写接口（`/api/notices/ignore|restore`、`/api/docker/hide|unhide`）统一由 `src/app.rs` 的 `ignore_notice` / `restore_notices` / `hide_docker` / `unhide_docker` 校验并原子写入，成功后调用 `invalidate_metrics()` 失效 500ms 指标缓存；HTTP 层不直接触碰缓存或 JSON 文件。指标缓存带 `generation` 防御性代际令牌（失效时递增并清空，完成时仅代际未变才写入）；进入采集时一次性读取 `/proc/stat`、`/proc/loadavg`、`/proc/cpuinfo` 快照供 CPU/system 复用，存储/网络/工具/版本/Docker 并行采集。
+- `src/server.rs` 对白名单静态文件做进程内缓存（按绝对路径，`mtime + size` 失效），响应带 SHA-256 强 ETag、`Last-Modified`、`Cache-Control: no-cache`、`Content-Length`；`If-None-Match`（含 `W/` 与 `*`）命中返回 304，支持 HEAD；目录穿越与未知路径继续拒绝。
+- `src/app.rs` 的 `get_storage()` 对 `/disks` 采集做 `STORAGE_CACHE_MS`（默认 5000ms，`0` 禁用）短 TTL 单飞缓存，`/api/storage` 与 `/api/metrics` 共享同一 in-flight/结果；采集器整体不可用（`key:"host"` 失败项）不缓存以便恢复后立即生效，部分盘失败仍缓存短 TTL。
 
 ### Docker 只读代理部署（NAS compose 追加）
 
@@ -114,7 +114,7 @@ services:
     user: root
     network_mode: host
     restart: unless-stopped
-    entrypoint: ["node", "/app/tools/nas-performance/net-exporter.mjs"]
+    entrypoint: ["/app/tools/nas-performance/bin/nas-performance", "net-exporter"]
     environment:
       - NET_SOCKET=/app/data/host-net.sock
       # 可选：默认按默认路由自动识别（当前为 eth0）
@@ -133,6 +133,13 @@ services:
 - 必须给 `nas-net-collector` 只读挂载 `/mnt:/host/mnt:ro`；sidecar 只列出 `/host/mnt` 下名字匹配 `HOST_DISK_NAME_RE`（默认 `^usb`）且由挂载表确认的挂载点，自动忽略 `/mnt/locadocker` 等内部盘；同名目录存在但未挂载时返回 `ok:false`、`error:"未挂载"`。
 - 采集器未启动时，网络卡显示「WAN 不可用」与「WAN 采集器未连接」，外挂硬盘卡显示「加载失败」与采集器未连接说明；两者都不回退容器网卡或容器目录，避免把容器流量/容器目录误当整机指标。
 
+### Rust 构建、测试与发布
+
+- 本地校验：`cargo test`（Windows 本地跳过需 Unix socket 的测试，Linux CI 全量运行）、`npm run check`、`npm test`、`python tools/repo-kit/check_repo.py --root .`、`python tools/repo-kit/generate.py --root . --check`。
+- 静态交叉编译：`rustup target add x86_64-unknown-linux-musl`；`cargo build --release --target x86_64-unknown-linux-musl`。无 C 工具链（如 Windows 本机）时设置 `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=<rust-lld 路径>` 与 `CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C link-self-contained=yes"`。
+- 交付物：仓库 `bin/nas-performance`（Linux x86_64 静态二进制，manifest `entry` 指向它；`bin/` 与 `target/` 不入库）；主容器由平台按 `runtime: rust` 以 `<entry> <port>` 启动，sidecar 以 `<entry> net-exporter` 启动。
+- 线上更新后复核：`/health`、`/api/metrics`（system/storage/network/docker/tools/notices）、`/api/storage`、静态页面与 sidecar `/net`、`/disks` 响应，以及工具边界扫描 `compat=0 fail=0`。
+
 ### 数据边界
 
 - 容器内可真实获取：CPU、内存、运行时长、Tools Center 工具状态、温度（实测当前 NAS 容器可读 thermal/hwmon）。
@@ -150,14 +157,14 @@ services:
 | GET | `/api/storage` | `{"ok":true,"ts":...,"storage":[...]}` | 宿主机外挂硬盘挂载健康与容量（经 sidecar `/disks`）；页面每次打开只调用一次，不随轮询刷新 |
 | GET | `/`、`/index.html` | HTML | 监控大屏页面 |
 | GET | `/style.css` | CSS | Apple HIG 暗色 Graphite 样式（系统字体、材质卡片、连续圆角） |
-| GET/HEAD | `/js/*.js`、`/public/shared/contract.mjs` | JS | 原生 ESM 模块（白名单校验 + 防目录穿越）；`js/main.js` 为前端入口；返回强 ETag/Last-Modified，`If-None-Match` 命中 304 |
+| GET/HEAD | `/js/*.js`、`/shared/*.mjs` | JS | 原生 ESM 模块（白名单校验 + 防目录穿越）；`js/main.js` 为前端入口；返回强 ETag/Last-Modified，`If-None-Match` 命中 304 |
 | POST | `/api/notices/ignore` | `{"ok":true,"id":"...","ignoredNoticeCount":N}` | 持久化忽略某条提醒（写入 `/app/data/ignored-notices.json`） |
 | POST | `/api/notices/restore` | `{"ok":true,"ignoredNoticeCount":0}` | 清空已忽略提醒，恢复全部提醒 |
 | POST | `/api/docker/hide` | `{"ok":true,"name":"...","hiddenContainers":[...],"hiddenContainerCount":N}` | 校验容器名后持久化隐藏（写入 `/app/data/hidden-containers.json`，最多 200 个） |
 | POST | `/api/docker/unhide` | `{"ok":true,"hiddenContainers":[...],"hiddenContainerCount":N}` | body `{"name":"..."}` 恢复单个；`{"all":true}` 恢复全部 |
-| 其他 | `*` | 404 JSON / 405 JSON | 不暴露其他文件；静态资源仅允许 `index.html`、`style.css`、`/js/*.js`、`/public/shared/contract.mjs`；不支持的方法返回 405 + `Allow: GET, HEAD, POST` |
+| 其他 | `*` | 404 JSON / 405 JSON | 不暴露其他文件；静态资源仅允许 `index.html`、`style.css`、`/js/*.js`、`/shared/*.mjs`；不支持的方法返回 405 + `Allow: GET, HEAD, POST` |
 
-`server.mjs` 只监听 `127.0.0.1:<argv[2]>`，生产环境由 Tools Center 反代访问；直接访问端口不可从外部进入。`src/http/http-utils.mjs` 的 `readJsonBody` 上限来自 `public/shared/contract.mjs` 的 `LIMITS.maxJsonBodyBytes`（4096 字节）：分块收集，超限停止收集并排空请求流后返回 400 JSON「请求体过大」，不直接 `destroy()` 连接；需要请求体的写接口非法 JSON 返回 400「请求体不是合法 JSON」（`/api/notices/restore` 不要求请求体，空体/非法体按恢复全部处理）；`Sec-Fetch-Site: cross-site` 的 POST 返回 403「禁止跨站写入」；其他未知异常记录 `console.error` 并统一返回 500「服务器内部错误」。Content-Type / Origin 写入校验因 Tools Center 反代改写 Host 与外部调用兼容性暂未启用（如需启用先核查线上请求头与外层鉴权）。
+`src/main.rs` 解析端口时优先使用位置参数（平台传入 `<port>`），只监听 `127.0.0.1:<port>`，生产环境由 Tools Center 反代访问；直接访问端口不可从外部进入。`src/http_core.rs` 的 `parse_json_body` 上限来自 `public/shared/contract.mjs` 的 `LIMITS.maxJsonBodyBytes`（4096 字节）：先排空请求体避免客户端 RST，超限返回 400 JSON「请求体过大」；需要请求体的写接口非法 JSON 返回 400「请求体不是合法 JSON」（`/api/notices/restore` 不要求请求体，空体/非法体按恢复全部处理）；`Sec-Fetch-Site: cross-site` 的 POST 返回 403「禁止跨站写入」。Content-Type / Origin 写入校验因 Tools Center 反代改写 Host 与外部调用兼容性暂未启用（如需启用先核查线上请求头与外层鉴权）。
 
 采集是纯按需的：进程内没有后台采样定时器，`/health` 只返回存活状态，只有收到 `/api/metrics` 请求时才读取 `/proc`、host sidecar（WAN/外挂盘）、Tools Center 工具列表等（500ms 缓存合并并发请求）。没有页面打开时不会采集指标。
 
@@ -168,7 +175,7 @@ services:
   "ok": true,
   "ts": 1790000000000,
   "generatedAt": "2026-12-26T...",
-  "system": { "cpuModel": "...", "cores": 8, "loadavg": [0.2, 0.1, 0.05], "uptimeSec": 123456, "tcVersion": "0.16.0", "runtime": "Tools Center Docker 容器" },
+  "system": { "runtime": "Tools Center Docker 容器", "platform": "linux", "arch": "x64", "node": null, "cpuModel": "...", "cores": 8, "loadavg": [0.2, 0.1, 0.05], "uptimeSec": 123456, "tcVersion": "0.19.0" },
   "cpu": { "usagePct": 12.3, "perCorePct": [10, 14, ...], "load1": 0.2, "load5": 0.1, "load15": 0.05, "cores": 8 },
   "memory": { "totalBytes": 0, "usedBytes": 0, "availableBytes": 0, "usagePct": 0, "swapTotalBytes": 0, "swapUsedBytes": 0, "cgroup": null },
   "storage": [

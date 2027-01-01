@@ -1,3 +1,13 @@
+## v2.0.0 — 2027-01-01
+
+### 后端整体迁移为 Rust 原生单体二进制（移除 Node 运行时依赖）
+
+- **Rust 重写**：`server.mjs`、`src/**/*.mjs`、`net-exporter.mjs` 整体替换为 Rust crate（`src/main.rs` 入口 + `src/server.rs` / `src/app.rs` / `src/notices.rs` / `src/preferences.rs` / `src/storage.rs` / `src/procfs.rs` / `src/thermal.rs` / `src/host_sidecar.rs` / `src/tools_center.rs` / `src/docker.rs` / `src/http_core.rs` / `src/http_client.rs` / `src/exporter.rs` / `src/config.rs` / `src/util.rs`），仅依赖 `serde_json` 与 `libc`，可静态交叉编译 `x86_64-unknown-linux-musl` 为 `bin/nas-performance`。
+- **sidecar 合入同一二进制**：`nas-net-collector` compose entrypoint 改为 `/app/tools/nas-performance/bin/nas-performance net-exporter`（`/health`、`/net`、`/disks` Unix socket 协议与错误文案保持不变）；`manifest.json` 升级为 `runtime: rust` / `entry: bin/nas-performance` / `version: 2.0.0`，`ai.read` 数据源与端口 8100 不变。
+- **契约与行为对拍**：`/api/metrics`、`/api/storage`、4 个写接口（忽略/恢复提醒、隐藏/恢复容器）、4096 字节请求体上限、跨站 403、静态白名单与 SHA-256 ETag/304/HEAD、指标 500ms 代际缓存、外挂盘 `STORAGE_CACHE_MS` 单飞 TTL 与失败不缓存、Docker 4 并发 stats 与快照差值、温度/提醒阈值全部保留；`system.node` 固定为 `null` 保留字段兼容，其余字段不变。
+- **测试**：Rust 领域单测 + `tests/integration.rs` 黑盒集成测试（mock Unix sidecar / Tools Center / Docker 代理、缓存单飞 TTL、静态协商缓存、请求边界与跨站拒绝）；原 Node 后端测试文件删除，保留前端纯函数视图单测 `test/docker-view.test.mjs` 与 `test/more-view.test.mjs`；CI 增加 `cargo test --locked --all-targets`。
+- **文档**：同步 README / AGENTS / schema/agents.template / DEVELOPMENT / docs/architecture / docs/usage / CHANGELOG。
+
 ## v1.8.8 — 2026-12-28
 
 ### 桌面端已部署工具整行展开卡片，服务在前、静态在后

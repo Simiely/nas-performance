@@ -10,39 +10,47 @@
 
 ```text
 nas-performance/
-├── server.mjs           # 组合根：仅装配 HTTP handler 与监听端口
-├── public/shared/contract.mjs  # 前后端共享契约（阈值 / 严重级别 / 校验上限与正则）
+├── Cargo.toml / Cargo.lock      # Rust 包（release 静态 musl 构建，交付 bin/nas-performance）
 ├── src/
-│   ├── config.mjs       # 环境变量与路径
-│   ├── errors.mjs       # AppError（HTTP 状态映射）
-│   ├── domain/          # 纯领域：health-policy / preferences / storage（无 IO）
-│   ├── adapters/        # IO：procfs / fs-util / thermal / host-sidecar / tools-center / docker-proxy / preferences-store
-│   ├── application/     # 用例：metrics-service（缓存合并）/ preferences-service（校验 + 原子写 + 统一失效）
-│   └── http/            # handler（显式路由表）/ http-utils / static（白名单 + 防穿越）
-├── net-exporter.mjs     # host 网络只读 sidecar：WAN /proc/net/dev + 宿主机外挂盘 /mnt/usb*，写 Unix socket
-├── public/              # 原生 HTML/CSS + public/js/ ESM 模块（main / runtime / render / api / store / views/*，含纯函数 docker-view.js）
-├── scripts/check.mjs    # 跨平台逐文件语法检查
-├── test/api.test.mjs    # node:test 黑盒集成测试
-├── test/domain.test.mjs # node:test 领域单测
-├── test/http.test.mjs   # 静态协商缓存 / HEAD / 请求边界 / 通用 500
-├── test/storage-cache.test.mjs # 外挂硬盘 TTL 单飞与失败不缓存
-├── test/docker-view.test.mjs   # Docker 视图纯函数与隐藏口径
-├── manifest.json        # Tools Center V2 工具声明（runtime: node，port: 8100）
-├── docs/                # 文档导航、使用说明、架构细则、生成索引
-├── schema/              # taxonomy / sources / frontmatter schema / kit.lock / agents 模板
-├── tools/repo-kit/      # repo-kit 机器层（check_repo.py / generate.py）
-└── .github/workflows/   # CI：文档校验 + Node 语法检查 + 单元测试
+│   ├── main.rs                  # 入口：<port> 启动主服务；net-exporter 子命令启动 host sidecar
+│   ├── config.rs                # 环境变量与路径
+│   ├── server.rs                # 路由表 / 静态白名单（ETag/304/内存缓存）/ 请求边界
+│   ├── http_core.rs / http_client.rs # HTTP 解析与响应、轻量客户端（TCP + Unix socket）
+│   ├── app.rs                   # 用例编排：指标 500ms 代际缓存 / 存储 TTL 单飞 / Docker 3s 缓存 / 4 个写接口统一失效
+│   ├── notices.rs / preferences.rs / storage.rs # 纯领域：提醒策略 / 偏好校验与原子写 / 硬盘归一化
+│   ├── procfs.rs / thermal.rs / host_sidecar.rs / tools_center.rs / docker.rs # 采集与外部 IO
+│   ├── exporter.rs              # net-exporter sidecar：WAN /proc/net/dev + 宿主机外挂盘 /mnt/usb*，写 Unix socket
+│   └── util.rs                  # JS 数值语义、SHA-256、base64url、时间格式化
+├── tests/integration.rs         # 黑盒集成测试（mock sidecar / Tools Center / Docker 只读代理）
+├── public/shared/contract.mjs   # 前端共享契约（阈值 / 严重级别 / 校验上限与正则；Rust 侧逐项镜像）
+├── public/                      # 原生 HTML/CSS + public/js/ ESM 模块（含纯函数 docker-view.js）
+├── scripts/check.mjs            # 前端静态脚本语法检查
+├── test/docker-view.test.mjs    # 前端 Docker 视图纯函数与隐藏口径单测
+├── test/more-view.test.mjs      # 前端已部署工具分组/摘要纯函数单测
+├── manifest.json                # Tools Center V2 工具声明（runtime: rust，entry: bin/nas-performance，port: 8100）
+├── docs/                        # 文档导航、使用说明、架构细则、生成索引
+├── schema/                      # taxonomy / sources / frontmatter schema / kit.lock / agents 模板
+├── tools/repo-kit/              # repo-kit 机器层（check_repo.py / generate.py）
+└── .github/workflows/           # CI：文档校验 + cargo test + 前端脚本检查/单测
 ```
 
 数据流：
 
 1. 浏览器访问 `/tool/nas-performance/`，静态资源走强 ETag/Last-Modified 协商缓存（命中 304，文件内容按 mtime + size 进程内缓存）；页面在前台可见时每 2 秒请求 `/api/metrics`（可中止的 `AbortController` 请求），后端 500ms 缓存合并并发请求并带代际令牌；前端按签名最小更新 DOM（Docker 行仅 patch 指标 HTML，工具与温度按签名守卫），渲染顶部「值得注意」按钮/弹层、可点击核心磁贴、网络使用 / 每块外挂硬盘单卡 / 温度 / 已部署工具单格卡片，点击 CPU/内存/Docker 磁贴打开的弹层，以及点击「已部署工具」卡片打开的 Tools Center 工具弹窗。
-2. `src/http/handler.mjs` 将请求交给 `src/application/metrics-service.mjs`，按需调用 `src/adapters/*` 采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进入采集时一次性读取 `os.cpus()` / `os.loadavg()` 快照复用；进程内没有后台定时采样。
-3. WAN 与外挂硬盘数据来自 host 网络命名空间的 `net-exporter.mjs` sidecar：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。`/disks` 读取在 `src/adapters/host-sidecar.mjs` 做短 TTL（`STORAGE_CACHE_MS`，默认 5000ms）单飞缓存，`/api/storage` 与 `/api/metrics` 共享；采集器整体不可用时不缓存，恢复后立即可见。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
+2. `src/server.rs` 将请求交给 `src/app.rs` 的 `get_metrics()`，按需调用 `src/procfs.rs`、`src/thermal.rs`、`src/tools_center.rs`、`src/docker.rs` 与 `src/host_sidecar.rs` 采集 `/proc`、Tools Center 工具状态、只读 Docker 代理 `DOCKER_PROXY_URL` 与 host sidecar Unix socket `/app/data/host-net.sock`（`/net`、`/disks`）；进入采集时一次性读取 `/proc/stat` / `/proc/loadavg` / `/proc/cpuinfo` 快照复用；进程内没有后台定时采样。
+3. WAN 与外挂硬盘数据来自 host 网络命名空间的 sidecar（`bin/nas-performance net-exporter` 子命令）：WAN 读取 `/proc/net/dev` 与 `/proc/net/route`（默认路由识别，`WAN_IFACE` 可覆盖）；外挂硬盘从只读挂载的 `/host/mnt` 中按 `/proc/self/mounts` 识别 `usb*` 挂载点并 `statfs`；经共享数据卷的 Unix socket 响应请求。`/disks` 读取在 `src/app.rs` 的 `get_storage()` 做短 TTL（`STORAGE_CACHE_MS`，默认 5000ms）单飞缓存，`/api/storage` 与 `/api/metrics` 共享；采集器整体不可用时不缓存，恢复后立即可见。采集器不可用时显示「WAN 不可用」/「外挂硬盘加载失败」，不回退容器网卡或容器目录。
 4. Docker 数据经只读 socket proxy（`/containers/*`）获取全部容器，逐一用 `stream=false&one-shot=1` 采样并以 4 并发 + 快照差值计算 CPU 整机占比。
-5. 提醒列表由 `src/domain/health-policy.mjs` 汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 经 `src/application/preferences-service.mjs` 校验后持久化到 `DATA_DIR/hidden-containers.json`（原子写，并统一失效指标缓存）：前端过滤列表并用未隐藏容器判定状态胶囊高亮，服务端 `buildNotices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 原始计数与卡片副文案「N 未运行」仍按全部容器统计。排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
+5. 提醒列表由 `src/notices.rs` 的 `build_notices()` 汇总（含 `storage:unavailable:<key>` 挂载加载失败提醒）；`POST /api/notices/ignore` 把忽略 ID 持久化到 `DATA_DIR/ignored-notices.json`，`POST /api/notices/restore` 清空忽略列表。容器隐藏由 `POST /api/docker/hide` / `/api/docker/unhide` 经 `src/app.rs` 的 `hide_docker()` / `unhide_docker()` 校验后持久化到 `DATA_DIR/hidden-containers.json`（原子写，并统一失效指标缓存）：前端过滤列表并用未隐藏容器判定状态胶囊高亮，服务端 `build_notices()` 跳过隐藏容器提醒；`docker.total/running/stopped` 原始计数与卡片副文案「N 未运行」仍按全部容器统计。排序偏好保存在浏览器 `localStorage`（`nas-performance.docker-sort`）。
 
 完整部署 compose、后端路由、返回结构、前端结构与验收细则见 [`docs/architecture.md`](docs/architecture.md)。文档校验与新页流程见 [`docs/usage.md`](docs/usage.md)，导航见 [`docs/index.md`](docs/index.md)。
+
+### 问题：后端运行时依赖 Node，平台全面 Rust 化（v2.0.0）
+
+**TL;DR**：平台自身已迁移为 Rust 单体镜像，工具侧继续携带 Node 运行时既增加镜像体积也与平台技术栈分叉；将 `server.mjs` + `src/**/*.mjs` + `net-exporter.mjs` 整体重写为单个 Rust 静态二进制，契约、缓存单飞、提醒策略与静态协商缓存逐项对拍保留。
+
+- 方案：同一 crate 提供两个入口模式——`bin/nas-performance <port>` 主服务与 `bin/nas-performance net-exporter` host sidecar；仅依赖 `serde_json` 与 `libc`，可交叉编译 `x86_64-unknown-linux-musl` 静态二进制；平台 `manifest.json` 声明 `runtime: rust` / `entry: bin/nas-performance`，sidecar compose entrypoint 指向同一二进制并带 `net-exporter` 参数。
+- 兼容：`/api/metrics`、`/api/storage`、写入接口、错误文案、JSON 字段、静态白名单与 ETag/304 行为、`system.node` 字段（固定 `null` 保留兼容）均保持一致；前端 `public/` 未改动。
+- 验证：Rust 领域单测覆盖阈值/偏好/硬盘/Docker 计算/导出器解析与挂载发现；黑盒集成测试覆盖完整 API 流程、Docker 隐藏、存储缓存单飞 TTL、静态协商缓存、请求体边界与跨站拒绝；Linux CI 运行含 Unix socket 的全量用例，线上 NAS 以真实 sidecar 与 Docker 代理验收。
 
 ## 关键问题与方案
 

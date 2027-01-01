@@ -1,0 +1,20 @@
+[package]
+name = "nas-performance"
+version = "2.0.0"
+edition = "2021"
+description = "Tools Center NAS 性能监控（Rust 原生后端 + net-exporter sidecar）"
+
+[[bin]]
+name = "nas-performance"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -11,9 +11,10 @@ on:
       - 'DEVELOPMENT.md'
       - 'CHANGELOG.md'
       - 'llms.txt'
-      - 'server.mjs'
-      - 'net-exporter.mjs'
       - 'src/**'
+      - 'tests/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'scripts/**'
       - 'public/**'
       - 'test/**'
@@ -54,6 +55,9 @@ jobs:
         run: python tools/repo-kit/generate.py --root . --check
       - name: Kit lock
         run: pwsh tools/update-repo-kit.ps1 -Check
+      - name: Rust tests
+        uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --all-targets
       - name: Node syntax check
         run: npm run check
       - name: Node tests

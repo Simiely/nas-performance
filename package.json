@@ -1,14 +1,12 @@
 {
   "name": "nas-performance",
-  "version": "1.8.8",
-  "description": "Tools Center NAS 性能监控：Apple HIG 暗色仪表盘（运行时间/CPU/内存/Docker 健康/外挂硬盘占用/WAN/温度/提醒），Node 零依赖",
+  "version": "2.0.0",
+  "description": "Tools Center NAS 性能监控：Apple HIG 暗色仪表盘（运行时间/CPU/内存/Docker 健康/外挂硬盘占用/WAN/温度/提醒），Rust 原生零依赖后端",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=18"
-  },
   "scripts": {
-    "start": "node server.mjs 8100",
+    "build": "cargo build --release",
+    "test:rust": "cargo test",
     "check": "node scripts/check.mjs",
     "test": "node --test test/*.test.mjs"
   }

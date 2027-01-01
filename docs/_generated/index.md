@@ -34,7 +34,7 @@ related: []
 
 | 页面 | kind | status | owner | tier | source |
 |---|---|---|---|---|---|
-| [架构、路由与部署](../architecture.md) | note | active | @simiely | normal | `server.mjs` |
+| [架构、路由与部署](../architecture.md) | note | active | @simiely | normal | `src/main.rs` |
 
 ## 全部页面
 
